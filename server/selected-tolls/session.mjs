@@ -3,6 +3,7 @@ import {createPlanner,sections,selectionKey} from './planner.mjs';
 import {declaredSectionTariff,currentDeclaredTariff} from './tariffs.mjs';
 import {joinInstructions,withOutsideStop,meters} from './route-adapter.mjs';
 import {accessCandidates,resolveAccessChoice,buildAccessReference} from './access.mjs';
+import {assertAccessTariffChoice} from './gates.mjs';
 const copy=v=>structuredClone(v),finite=n=>typeof n==='number'&&Number.isFinite(n),point=p=>Array.isArray(p)&&p.length===2&&p.every(finite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=90;
 const same=(a,b)=>point(a)&&point(b)&&a.every((n,i)=>Math.abs(n-b[i])<=1e-7);
 const fail=(code,message)=>{throw Object.assign(Error(message),{code})};
@@ -94,6 +95,7 @@ export function createSelectedTollSession({calculate,getContext,validateRoute=()
    try{
     const c=comparison,calc=call(j),planner=createPlanner({calculate:calc,now});
     need(!(quote&&tariffChoice),'Une seule base tarifaire à la fois.');
+    if(tariffChoice&&c.accessChoice){const selected=sections(c.reference).find(s=>s.id===sectionId);need(selected,'Portion absente.');assertAccessTariffChoice({...selected,key:selectionKey(c.reference,sectionId),coordinates:c.reference.coordinates.slice(selected.from,selected.to+1)},c.accessChoice,inventory,tariffs,tariffChoice)}
     const estimate=tariffChoice?declaredSectionTariff(tariffs,tariffChoice,c.context,selectionKey(c.reference,sectionId),now()):null;
     if(estimate&&maxCents!==null)fail('PRICE_LIMIT','Les gares sont déclarées : cette estimation ne valide pas un plafond strict.');
     const proposal=await planner.propose({reference:c.reference,baseline:c.baseline,sectionId,context:c.context,allowHighwayOnSection:c.allowHighwayOnSection,quote,maxCents,signal:j.controller.signal});

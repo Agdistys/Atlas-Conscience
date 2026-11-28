@@ -50,3 +50,24 @@ export function locateSectionGates(section,inventory,catalogue){
  }
  return {sectionKey:section.key,source:inventory.source,referenceDate:inventory.referenceDate,radius,total:found.length,rows,pair,coverage:'GEOGRAPHIC_CANDIDATES_ONLY'};
 }
+
+/** Cross-check an already routed access choice against the two geographic hints.
+ * This narrows a declared estimate; it does NOT certify a payment or direction.
+ * No pair is guessed when either the inventory, labels or route is ambiguous.
+ */
+export function accessTariffPair(section,accessChoice,inventory,catalogue){
+ if(!accessChoice||accessChoice.coverage!=='ROUTED_ENDPOINTS_NOT_PHYSICAL_VALIDATION'||accessChoice.source!==inventory?.source||accessChoice.referenceDate!==inventory?.referenceDate||(!accessChoice.entryId&&!accessChoice.exitId))return null;
+ let located;try{located=locateSectionGates(section,inventory,catalogue)}catch{return null}
+ if(!located.pair)return null;
+ for(const [side,index,endpoint]of [['entry',0,section.coordinates[0]],['exit',1,section.coordinates.at(-1)]]){
+  const id=accessChoice[side+'Id'];if(!id)continue;
+  const row=located.rows[index];
+  if(row.id!==id||row.name!==accessChoice[side+'Label']||row.type!=='Echangeur'||meters(row.point,endpoint)>100)return null;
+ }
+ return {sectionKey:section.key,pair:structuredClone(located.pair),located,coverage:'ACCESS_MATCHED_DECLARATION_REQUIRED'};
+}
+export function assertAccessTariffChoice(section,accessChoice,inventory,catalogue,choice){
+ if(!accessChoice||!choice)return;
+ const binding=accessTariffPair(section,accessChoice,inventory,catalogue);
+ if(!binding||!['network','entry','exit'].every(k=>binding.pair[k]===choice[k]))throw Object.assign(Error('Ces gares ne correspondent pas aux accès choisis. Utiliser la proposition disponible ou conserver un prix inconnu.'),{code:'ACCESS_TARIFF_MISMATCH'});
+}

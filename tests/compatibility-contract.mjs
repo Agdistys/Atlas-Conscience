@@ -1,5 +1,8 @@
 // A bounded contract, shared by collection and publication: removing a case is not a pass.
 export const compatibilityRoadCases = [
+  "selected toll access price: matching accesses suggest the class price without adopting or confirming it",
+  "selected toll access price: a different manual pair cannot replace the chosen accesses",
+  "selected toll access price: strict ceilings stay unsupported and the estimate can be omitted",
   "selected toll access: two interchanges shorten the route only after explicit adoption",
   "selected toll access: changing access clears the proposal and reset preserves the original route",
   "selected toll access: reverse choices and quota cannot replace the current trip",
