@@ -465,10 +465,88 @@ function bindRecalculation(proposal,newRevision){const receipt=issued.get(propos
 return {suffixEdge,selectedProgress,recalculateSelected,confirmRecalculation,bindRecalculation};
 })();
 const module6=(()=>{
+const {sections,selectionKey}=module3;
+const {meters}=module4;
+const copy=v=>structuredClone(v),need=(ok,message)=>{if(!ok)throw Object.assign(Error(message),{code:'ACCESS_UNVERIFIED'})};
+const point=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=90;
+const same=(a,b)=>point(a)&&point(b)&&a.every((v,i)=>Math.abs(v-b[i])<=1e-7);
+const length=coords=>coords.slice(1).reduce((s,p,i)=>s+meters(coords[i],p),0);
+function line(coords){let total=0;const edges=coords.slice(1).map((b,i)=>{const a=coords[i],size=meters(a,b),edge={a,b,start:total,size};total+=size;return edge});return {edges,total}}
+function project(points,route,radius){
+ const hits=[];
+ for(const p of points){const kx=111320*Math.cos(p[1]*Math.PI/180),ky=110574;if(kx<1000)continue;
+  for(const e of route.edges){const {a,b}=e;if(p[0]<Math.min(a[0],b[0])-radius/kx||p[0]>Math.max(a[0],b[0])+radius/kx||p[1]<Math.min(a[1],b[1])-radius/ky||p[1]>Math.max(a[1],b[1])+radius/ky)continue;
+   const vx=(b[0]-a[0])*kx,vy=(b[1]-a[1])*ky,wx=(p[0]-a[0])*kx,wy=(p[1]-a[1])*ky,den=vx*vx+vy*vy,t=den?Math.max(0,Math.min(1,(wx*vx+wy*vy)/den)):0,distance=Math.hypot(wx-t*vx,wy-t*vy);
+   if(distance<=radius)hits.push({distance,progress:e.start+t*e.size});
+  }
+ }
+ if(!hits.length)return null;const best=hits.reduce((a,b)=>a.distance<=b.distance?a:b),near=hits.filter(h=>h.distance<=best.distance+20);
+ return {...best,ambiguous:Math.max(...near.map(h=>h.progress))-Math.min(...near.map(h=>h.progress))>300};
+}
+/** Inventory hints anchored to actual vertices of a verified free reference.
+ * Never use a plaza coordinate as proof that a free road can reach its centre.
+ * The two routed approaches and their exact joins must be checked separately.
+ */
+function accessCandidates(section,baseline,inventory){
+ need(section?.key&&Array.isArray(section.coordinates)&&section.coordinates.length>=2&&section.coordinates.length<=20000&&section.coordinates.every(point),'Portion de référence invalide.');
+ sections(baseline);need(!baseline.tolls.some(Boolean)&&!baseline.categories.some(v=>v&2),'Référence sans péage non confirmée.');
+ need(inventory?.schemaVersion===1&&Array.isArray(inventory.gates)&&inventory.gates.length<=10000,'Inventaire des échangeurs indisponible.');
+ const path=line(section.coordinates),free=line(baseline.coordinates),ids=new Set(),rows=[];
+ for(const gate of inventory.gates){
+  need(typeof gate?.id==='string'&&gate.id.length<=100&&!ids.has(gate.id),'Inventaire ambigu.');ids.add(gate.id);
+  if(gate.type!=='Echangeur'||typeof gate.name!=='string'||!gate.name.trim()||gate.name.length>200||!Array.isArray(gate.positions)||gate.positions.length>16)continue;
+  const points=gate.positions.filter(p=>Array.isArray(p)&&point([p[1],p[0]])).map(p=>[p[1],p[0]]);if(!points.length)continue;
+  const onPaid=project(points,path,2500);if(!onPaid||onPaid.ambiguous||onPaid.progress<150||path.total-onPaid.progress<150)continue;
+  const onFree=project(points,free,3000);if(!onFree||onFree.ambiguous)continue;
+  let best=null,progress=0;for(let i=0;i<baseline.coordinates.length;i++){if(i)progress+=meters(baseline.coordinates[i-1],baseline.coordinates[i]);const p=baseline.coordinates[i],distance=Math.min(...points.map(g=>meters(p,g)));if(!best||distance<best.distance)best={point:copy(p),distance,progress,index:i}}
+  if(best.distance>3000||best.index===0||best.index===baseline.coordinates.length-1)continue;
+  rows.push({id:gate.id,label:gate.name,road:gate.road,points,progress:onPaid.progress,anchor:best.point,anchorProgress:best.progress,anchorDistance:best.distance});
+ }
+ rows.sort((a,b)=>a.progress-b.progress||a.id.localeCompare(b.id));
+ return {sectionKey:section.key,source:copy(inventory.source),referenceDate:inventory.referenceDate,rows:rows.slice(0,40),total:rows.length,coverage:'INTERCHANGE_CANDIDATES_NOT_PHYSICAL_VALIDATION'};
+}
+function resolveAccessChoice(section,baseline,candidates,entryId,exitId){
+ need(candidates?.sectionKey===section.key&&typeof entryId==='string'&&typeof exitId==='string','Choix d’accès invalide.');
+ const get=id=>id===''?null:candidates.rows.find(g=>g.id===id),entry=get(entryId),exit=get(exitId);
+ need((entryId===''||entry)&&(exitId===''||exit)&&(entry||exit),'Choisir au moins un accès intermédiaire.');
+ need(!entry||!exit||entry.id!==exit.id&&entry.progress+150<exit.progress&&entry.anchorProgress+150<exit.anchorProgress,'Choisir deux accès distincts dans le sens du trajet.');
+ return {entry:entry?copy(entry):null,exit:exit?copy(exit):null,entryAnchor:copy(entry?.anchor||baseline.coordinates[0]),exitAnchor:copy(exit?.anchor||baseline.coordinates.at(-1)),parentKey:section.key,source:copy(candidates.source),referenceDate:candidates.referenceDate};
+}
+function free(part,avoid){need(!part.tolls.some(Boolean)&&!part.categories.some(v=>v&2),'Un péage subsiste sur un accès.');for(const [name,flag]of [['highways',1],['ferries',8]])if(avoid.includes(name))need(!part.categories.some(v=>v&flag),'Un évitement a changé sur un accès.');}
+/** Reference geometry only. Actual guidance is assembled by the existing planner
+ * after the newly bounded paid range and both free approaches are recalculated.
+ */
+function buildAccessReference(root,parent,choice,{before=null,middle,after=null},now=Date.now()){
+ need(choice.parentKey===parent.key&&typeof now==='number'&&Number.isFinite(now),'Référence d’accès incohérente.');
+ const parts=[before,middle,after].filter(Boolean),start=root.baseline.coordinates[0],end=root.baseline.coordinates.at(-1);
+ need(Boolean(before)===Boolean(choice.entry)&&Boolean(after)===Boolean(choice.exit),'Accès manquant.');
+ for(const p of parts){sections(p);need(p.graphDate===root.reference.graphDate&&now>=Date.parse(p.observedAt)&&now-Date.parse(p.observedAt)<=300000,'Réseau changé ou réponse ancienne.');}
+ need(same(parts[0].coordinates[0],start)&&same(parts.at(-1).coordinates.at(-1),end),'Départ ou arrivée non raccordé.');
+ need(same(middle.coordinates[0],choice.entryAnchor)&&same(middle.coordinates.at(-1),choice.exitAnchor),'Points d’accès déplacés.');
+ if(before)free(before,root.context.avoid);if(after)free(after,root.context.avoid);
+ const coordinates=[],tolls=[],categories=[],steps=[];let offset=0;
+ for(const p of parts){if(coordinates.length)need(same(coordinates.at(-1),p.coordinates[0]),'Accès non raccordé exactement.');coordinates.push(...p.coordinates.slice(coordinates.length?1:0));tolls.push(...p.tolls);categories.push(...p.categories);steps.push(...p.steps.map(s=>({...copy(s),way_points:s.way_points.map(v=>v+offset)})));offset+=p.coordinates.length-1;}
+ const reference={source:'ors',graphDate:root.reference.graphDate,observedAt:new Date(Math.min(...parts.map(p=>Date.parse(p.observedAt)))).toISOString(),coordinates,tolls,categories,steps,distance:parts.reduce((s,p)=>s+p.distance,0),duration:parts.reduce((s,p)=>s+p.duration,0)};
+ const found=sections(reference);need(found.length===1,'Les accès ne délimitent pas une seule portion payante.');const selected=found[0],paid=coordinates.slice(selected.from,selected.to+1);
+ for(const [gate,actual,original]of [[choice.entry,selected.entry,parent.entry],[choice.exit,selected.exit,parent.exit]])need(gate?Math.min(...gate.points.map(p=>meters(p,actual)))<=100:same(actual,original),'Le moteur propose une autre entrée ou sortie.');
+ // Preserve a contiguous core of the original paid road in the same direction.
+ // Only entrance/exit ramps outside that core may differ (at most 3km each).
+ const key=(a,b)=>JSON.stringify([a,b]),original=new Map();parent.coordinates.slice(1).forEach((p,i)=>{const k=key(parent.coordinates[i],p);original.set(k,original.has(k)?null:i)});
+ const matches=paid.slice(1).map((p,i)=>original.get(key(paid[i],p))),shared=matches.flatMap((v,i)=>Number.isInteger(v)?[{i,v}]:[]);
+ need(shared.length>0,'Aucun tronçon commun dans le même sens.');const first=shared[0],last=shared.at(-1);
+ need(matches.slice(first.i,last.i+1).every((v,i)=>v===first.v+i)&&length(paid.slice(first.i,last.i+2))>=200,'Le cœur de la portion choisie a changé.');
+ need(length(paid.slice(0,first.i+1))<=3000&&length(paid.slice(last.i+1))<=3000&&length(paid)+100<length(parent.coordinates),'La portion ne peut pas être raccourcie avec ces accès.');
+ return {reference,section:{...selected,key:selectionKey(reference,selected.id),coordinates:paid},accessChoice:{entryId:choice.entry?.id||'',exitId:choice.exit?.id||'',entryLabel:choice.entry?.label||'Début initial',exitLabel:choice.exit?.label||'Fin initiale',source:copy(choice.source),referenceDate:choice.referenceDate,coverage:'ROUTED_ENDPOINTS_NOT_PHYSICAL_VALIDATION'}};
+}
+
+return {accessCandidates,resolveAccessChoice,buildAccessReference};
+})();
+const module7=(()=>{
 // Browser-independent interaction state. The host owns the trip and must adopt explicitly.
 const {createPlanner,sections,selectionKey}=module3;
 const {declaredSectionTariff,currentDeclaredTariff}=module1;
 const {joinInstructions,withOutsideStop,meters}=module4;
+const {accessCandidates,resolveAccessChoice,buildAccessReference}=module6;
 const copy=v=>structuredClone(v),finite=n=>typeof n==='number'&&Number.isFinite(n),point=p=>Array.isArray(p)&&p.length===2&&p.every(finite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=90;
 const same=(a,b)=>point(a)&&point(b)&&a.every((n,i)=>Math.abs(n-b[i])<=1e-7);
 const fail=(code,message)=>{throw Object.assign(Error(message),{code})};
@@ -486,9 +564,10 @@ const signature=c=>JSON.stringify(c);
  * state()/onChange contain copies. Confirmation consumes a private proposal once.
  * No storage writes, GPS start, fare inference or application mutation happens here.
  */
-function createSelectedTollSession({calculate,getContext,validateRoute=()=>{},onChange=()=>{},tariffs=null,now=Date.now}={}){
+function createSelectedTollSession({calculate,getContext,validateRoute=()=>{},onChange=()=>{},tariffs=null,inventory=null,now=Date.now}={}){
  need([calculate,getContext,validateRoute,onChange,now].every(v=>typeof v==='function'),'Session de comparaison non configurée.');
- let state={status:'idle'},sequence=0,job=null,closed=false,comparison=null,pending=null,active=null,stopProposal=null;
+ inventory=copy(inventory);const accessCache=new Map();
+ let state={status:'idle'},sequence=0,job=null,closed=false,comparison=null,rootComparison=null,rootView=null,pending=null,active=null,stopProposal=null;
  const publish=next=>{state=freeze(copy(next));onChange(copy(state));return copy(state)};
  const snapshot=()=>copy(state);
  const get=()=>context(getContext());
@@ -510,7 +589,7 @@ function createSelectedTollSession({calculate,getContext,validateRoute=()=>{},on
  return {
   state:snapshot,
   async compare({allowHighwayOnSection=false}={}){
-   need(typeof allowHighwayOnSection==='boolean','Exception autoroutière invalide.');const j=begin('comparing');comparison=null;active=null;
+   need(typeof allowHighwayOnSection==='boolean','Exception autoroutière invalide.');const j=begin('comparing');comparison=null;rootComparison=null;rootView=null;accessCache.clear();active=null;
    try{
     const c=j.context,calc=call(j),referenceAvoid=c.avoid.filter(x=>x!=='tollways'&&!(allowHighwayOnSection&&x==='highways'));
     const reference=await calc({coordinates:c.coordinates,avoid:referenceAvoid});
@@ -521,9 +600,37 @@ function createSelectedTollSession({calculate,getContext,validateRoute=()=>{},on
     const baseline=await calc({coordinates:endpoints,avoid:c.avoid});
     const baselineRoute=await joinInstructions([baseline],{calculate:calc,avoid:c.avoid,now,signal:j.controller.signal});
     validateFree(baselineRoute,referenceRoute.graphDate,...endpoints,c.avoid);guard(j);
-    comparison={signature:j.signature,context:c,reference,baseline,baselineRoute,allowHighwayOnSection};
+    comparison={signature:j.signature,context:c,reference,baseline,baselineRoute,allowHighwayOnSection};rootComparison=comparison;
     const choices=sections(reference).map((s,index)=>({...s,key:selectionKey(reference,s.id),number:index+1,road:[...new Set(reference.steps.filter(step=>step.way_points[0]<s.to&&step.way_points[1]>s.from).map(step=>step.name).filter(name=>name&&name!=='-'))].slice(0,3).join(' / '),coordinates:reference.coordinates.slice(s.from,s.to+1),distance:reference.coordinates.slice(s.from+1,s.to+1).reduce((n,p,i)=>n+meters(reference.coordinates[s.from+i],p),0),price:null}));
-    return publish({status:'choices',context:c,baseline:baselineRoute,reference:referenceRoute,sections:choices,allowHighwayOnSection,proposal:null,error:null});
+    rootView={status:'choices',context:c,baseline:baselineRoute,reference:referenceRoute,sections:choices,allowHighwayOnSection,proposal:null,error:null};return publish(rootView);
+   }catch(e){return catchJob(j,e)}
+  },
+  accesses(sectionId){
+   need(rootComparison&&rootView,'Comparer les parcours avant les accès.');const parent=rootView.sections.find(s=>s.id===sectionId);need(parent,'Portion initiale absente.');if(!accessCache.has(sectionId))accessCache.set(sectionId,accessCandidates(parent,rootComparison.baseline,inventory));return copy(accessCache.get(sectionId));
+  },
+  stageAccess(sectionId){
+   need(rootComparison&&rootView?.sections.some(s=>s.id===sectionId),'Portion initiale absente.');cancel();comparison=null;return publish({...rootView,status:'access-draft',accessRootId:sectionId,accessDraft:true,proposal:null});
+  },
+  resetAccess(){
+   need(rootComparison&&rootView,'Comparaison initiale absente.');cancel();comparison=rootComparison;return publish(rootView);
+  },
+  async shorten(sectionId,{entryId='',exitId=''}={}){
+   need(rootComparison&&rootView,'Comparer les parcours avant les accès.');const root=rootComparison,parent=rootView.sections.find(s=>s.id===sectionId);need(parent,'Portion initiale absente.');
+   cancel();comparison=null;publish({...rootView,status:'access-draft',accessRootId:sectionId,accessDraft:true,proposal:null});
+   const j=begin('comparing-access',root);
+   try{
+    const candidates=accessCandidates(parent,root.baseline,inventory),choice=resolveAccessChoice(parent,root.baseline,candidates,entryId,exitId);
+    for(const r of [root.reference,root.baseline])need(now()>=Date.parse(r.observedAt)&&now()-Date.parse(r.observedAt)<=300000,'Comparaison ancienne : comparer à nouveau les parcours.');
+    const calc=call(j),outside=root.context.avoid,inside=outside.filter(x=>x!=='tollways'&&!(root.allowHighwayOnSection&&x==='highways')),start=root.baseline.coordinates[0],end=root.baseline.coordinates.at(-1);
+    const calculatePart=async(a,b,avoid)=>{const r=await calc({coordinates:[a,b],avoid});await joinInstructions([r],{calculate:calc,avoid,now,signal:j.controller.signal});return r};
+    const before=choice.entry?await calculatePart(start,choice.entryAnchor,outside):null;
+    const after=choice.exit?await calculatePart(choice.exitAnchor,end,outside):null;
+    const middle=await calculatePart(choice.entryAnchor,choice.exitAnchor,inside);guard(j);
+    const result=buildAccessReference(root,parent,choice,{before,middle,after},now());guard(j);
+    const r=result.reference,selected=result.section,road=[...new Set(r.steps.filter(s=>s.way_points[0]<selected.to&&s.way_points[1]>selected.from).map(s=>s.name).filter(n=>n&&n!=='-'))].slice(0,3).join(' / ');
+    comparison={...root,reference:r,accessChoice:result.accessChoice};
+    const referenceRoute={geometry:{type:'LineString',coordinates:copy(r.coordinates)},distance:r.distance,duration:r.duration,provider:'openrouteservice',graphDate:r.graphDate,observedAt:r.observedAt,qualification:'COMPARISON_GEOMETRY_ONLY'};
+    return publish({...rootView,status:'choices',reference:referenceRoute,sections:[{...selected,number:1,road,distance:selected.coordinates.slice(1).reduce((n,p,i)=>n+meters(selected.coordinates[i],p),0),price:null}],accessRootId:sectionId,accessDraft:false,accessChoice:result.accessChoice,proposal:null,error:null});
    }catch(e){return catchJob(j,e)}
   },
   async choose(sectionId,{quote=null,maxCents=null,tariffChoice=null}={}){
@@ -544,7 +651,7 @@ function createSelectedTollSession({calculate,getContext,validateRoute=()=>{},on
    need(pending&&state.status==='proposal','Aucune proposition prête à confirmer.');const p=pending;guard(p.job);
    validateRoute(copy(p.route),{kind:'selection',context:copy(p.job.context)});guard(p.job);
    if(p.estimate)need(currentDeclaredTariff(tariffs,p.estimate,get(),p.proposal.sectionKey,now()),'Tarif ancien ou modifié : comparer à nouveau.');
-   const confirmed=p.planner.confirm(p.proposal,get().revision,{signal:p.job.controller.signal}),selection={...confirmed,...(p.estimate?{estimate:copy(p.estimate)}:{})};
+   const confirmed=p.planner.confirm(p.proposal,get().revision,{signal:p.job.controller.signal}),selection={...confirmed,...(p.estimate?{estimate:copy(p.estimate)}:{}),...(comparison.accessChoice?{accessChoice:copy(comparison.accessChoice)}:{})};
    active={selection,route:copy(p.route),signature:p.signature,stop:null};pending=null;
    publish({...state,status:'confirmed',proposal:null,active});return copy(active);
   },
@@ -562,13 +669,13 @@ function createSelectedTollSession({calculate,getContext,validateRoute=()=>{},on
    active={...active,route:copy(p.proposal.route),stop:copy(p.stop)};stopProposal=null;publish({...state,status:'confirmed',active,stopProposal:null});return copy(active);
   },
   cancel(){cancel();publish({...state,status:comparison?'choices':'idle',proposal:null,stopProposal:null,error:null})},
-  close(){cancel();closed=true;comparison=null;active=null;publish({status:'closed'})}
+  close(){cancel();closed=true;comparison=null;rootComparison=null;rootView=null;accessCache.clear();active=null;publish({status:'closed'})}
  };
 }
 
 return {createSelectedTollSession};
 })();
-const module7=(()=>{
+const module8=(()=>{
 const {detailedRoute}=module4;
 const relayEndpoint='https://ouquandqui-routing.d-serant.workers.dev/api/route';
 const messages={DAILY_LIMIT:'Quota gratuit quotidien atteint. Réessayer demain.',MINUTE_LIMIT:'Calculs trop rapprochés. Réessayer dans une minute.',UPSTREAM_LIMIT:'Service de calcul momentanément limité.',ROAD_ACCESS_RESTRICTED:'Accès routier réservé ou restreint. Choisir un autre point.',ORIGIN_REFUSED:'Cette page n’est pas autorisée à utiliser le service de calcul.',NOT_CONFIGURED:'Service de calcul indisponible.',UPSTREAM_ACCESS:'Service de calcul indisponible.',EXCLUSION_NOT_RESPECTED:'Les évitements ne sont pas confirmés.',INVALID_INSTRUCTIONS:'Les indications ne sont pas suffisamment précises pour ce parcours.'};
@@ -607,7 +714,7 @@ function createRelayCalculator({fetchImpl=fetch,now=Date.now,timeoutMs=25000}={}
 
 return {relayEndpoint,createRelayCalculator};
 })();
-const module8=(()=>{
+const module9=(()=>{
 const {selectedTariffNetworks}=module1;
 const {meters}=module4;
 const name=value=>typeof value==='string'&&!value.includes('\uFFFD')?value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/’/g,"'").trim().replace(/\s+/g,' ').toUpperCase():'';
@@ -663,10 +770,10 @@ function locateSectionGates(section,inventory,catalogue){
 
 return {gateTariffCandidates,locateSectionGates};
 })();
-const module9=(()=>{
+const module10=(()=>{
 const {selectedTariffNetworks,declaredSectionTariff}=module1;
 const {preparedTollPair}=module2;
-const {locateSectionGates}=module8;
+const {locateSectionGates}=module9;
 function createSectionTariffControl({document,catalogue,inventory=null,onChange,onLocate=()=>{},now=Date.now}){
  const make=(tag,text,attrs={})=>{const el=document.createElement(tag);if(text)el.textContent=text;for(const [k,v]of Object.entries(attrs))el.setAttribute(k,v);return el};
  const networks=selectedTariffNetworks(catalogue),root=make('details','',{class:'selected-toll-tariff'});root.append(make('summary','💰 Estimer le péage'));
@@ -710,10 +817,10 @@ function createSectionTariffControl({document,catalogue,inventory=null,onChange,
 
 return {createSectionTariffControl};
 })();
-const module10=(()=>{
-const {createSelectedTollSession}=module6;
+const module11=(()=>{
+const {createSelectedTollSession}=module7;
 const {preparedTollPair}=module2;
-const {createSectionTariffControl}=module9;
+const {createSectionTariffControl}=module10;
 // Mounted by the existing preparation screen; the host owns final trip adoption.
 function createSelectedTollDialog({document,calculate,getContext,validateRoute,onAdopt,effects='',mapView=null,tariffs=null,inventory=null,memory=null,now=Date.now}){
  if(!document?.createElement||typeof onAdopt!=='function')throw Error('Écran de comparaison non configuré.');
@@ -733,8 +840,10 @@ function createSelectedTollDialog({document,calculate,getContext,validateRoute,o
  if(t){memoryInfo.append(make('p',t.entryLabel+' → '+t.exitLabel+' · '+(t.cents/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'})+' · souvenir de gares déclarées, tarif au '+t.effectiveFrom),recall);if(!preparedTollPair(memory,tariffs))memoryInfo.append(make('p','Gares sans correspondance unique actuelle : choisir manuellement.'));}
  dialog.insertBefore(memoryInfo,classLabel);}
 
- const style=make('style');style.textContent='.selected-toll-dialog{width:min(42rem,calc(100vw - 2rem));box-sizing:border-box;max-height:calc(100dvh - 2rem);overflow:auto}.selected-toll-dialog [hidden]{display:none!important}.selected-toll-dialog .dialog-heading{display:flex;justify-content:space-between;align-items:center;gap:1rem}.selected-toll-dialog h2{font-size:1.3rem}.selected-toll-dialog fieldset label{display:flex;align-items:center;gap:.5rem;padding:.7rem}.selected-toll-dialog input[type=radio],.selected-toll-dialog input[type=checkbox]{width:auto;min-height:1rem}.selected-toll-dialog table{width:100%;border-collapse:collapse}.selected-toll-dialog th,.selected-toll-dialog td{text-align:left;padding:.45rem;border-bottom:1px solid #555}.selected-toll-dialog caption{font-weight:700;text-align:left;margin:.5rem 0}.selected-toll-map{isolation:isolate}.selected-toll-map > svg{width:100%;height:auto;display:block;background:#121820;border-radius:.5rem}.selected-toll-dialog .dialog-actions{display:flex;flex-wrap:wrap;gap:.5rem}.selected-toll-dialog .dialog-actions button{flex:1;min-height:44px}.selected-toll-price{font-weight:700;color:#e9ba66}.selected-toll-dialog .explanation{margin:.6rem 0}.selected-toll-dialog .note{overflow-wrap:anywhere}.selected-toll-tariff label:not(.check-label){display:block;margin:.6rem 0}.selected-toll-tariff select{width:100%;min-width:0;max-width:100%}.selected-gate-list{padding-left:1.5rem}.selected-gate-list li{margin:.5rem 0;overflow-wrap:anywhere}.selected-toll-tariff .check-label{display:flex;gap:.5rem;align-items:center}';document.head.append(style);
- let session=null,trigger=null,chosen=null,lastState={status:'idle'},destroyed=false,operation=0,mapCleanup=null;
+ const accessBox=make('details','',{class:'selected-toll-access'}),accessEntry=make('select','',{'aria-label':'Entrée de la portion raccourcie'}),accessExit=make('select','',{'aria-label':'Sortie de la portion raccourcie'}),accessCompare=make('button','Comparer ces accès',{type:'button',class:'ghost'}),accessReset=make('button','Revenir à la portion entière',{type:'button',class:'ghost'}),accessNote=make('p','',{class:'note'});
+ accessBox.append(make('summary','✂️ Choisir les accès'));for(const [text,select]of [['Entrer près de ',accessEntry],['Sortir près de ',accessExit]]){const label=make('label',text);label.append(select);accessBox.append(label)}accessBox.append(accessCompare,accessReset,accessNote);const accessHelp=make('details','',{class:'explanation'});accessHelp.append(make('summary','ⓘ',{'aria-label':'Informations sur les accès intermédiaires'}),make('p','Échangeurs candidats issus de l’inventaire public. Les approches sont calculées sans péage. La proposition doit suivre une portion plus courte de la même route ; une entrée inaccessible ou différente est refusée. Le contrôle du réseau ne garantit pas l’accès physique. Le prix et les gares tarifaires restent à confirmer.'));accessBox.append(accessHelp);dialog.insertBefore(accessBox,plot);
+ const style=make('style');style.textContent='.selected-toll-dialog{width:min(42rem,calc(100vw - 2rem));box-sizing:border-box;max-height:calc(100dvh - 2rem);overflow:auto}.selected-toll-dialog [hidden]{display:none!important}.selected-toll-dialog .dialog-heading{display:flex;justify-content:space-between;align-items:center;gap:1rem}.selected-toll-dialog h2{font-size:1.3rem}.selected-toll-dialog fieldset label{display:flex;align-items:center;gap:.5rem;padding:.7rem}.selected-toll-dialog input[type=radio],.selected-toll-dialog input[type=checkbox]{width:auto;min-height:1rem}.selected-toll-dialog table{width:100%;border-collapse:collapse}.selected-toll-dialog th,.selected-toll-dialog td{text-align:left;padding:.45rem;border-bottom:1px solid #555}.selected-toll-dialog caption{font-weight:700;text-align:left;margin:.5rem 0}.selected-toll-map{isolation:isolate}.selected-toll-map > svg{width:100%;height:auto;display:block;background:#121820;border-radius:.5rem}.selected-toll-dialog .dialog-actions{display:flex;flex-wrap:wrap;gap:.5rem}.selected-toll-dialog .dialog-actions button{flex:1;min-height:44px}.selected-toll-price{font-weight:700;color:#e9ba66}.selected-toll-dialog .explanation{margin:.6rem 0}.selected-toll-dialog .note{overflow-wrap:anywhere}.selected-toll-tariff label:not(.check-label){display:block;margin:.6rem 0}.selected-toll-access label{display:block;margin:.6rem 0}.selected-toll-access button{margin:.3rem 0;min-height:44px}.selected-toll-access select,.selected-toll-tariff select{width:100%;min-width:0;max-width:100%}.selected-gate-list{padding-left:1.5rem}.selected-gate-list li{margin:.5rem 0;overflow-wrap:anywhere}.selected-toll-tariff .check-label{display:flex;gap:.5rem;align-items:center}';document.head.append(style);
+ let session=null,trigger=null,chosen=null,lastState={status:'idle'},destroyed=false,operation=0,mapCleanup=null,accessSourceId=null,accessBinding='';
  const tariffControl=createSectionTariffControl({document,catalogue:tariffs,inventory,now,onLocate:()=>showMap(lastState),onChange:()=>{operation++;session?.cancel()}});dialog.insertBefore(tariffControl.element,limits);
  recall.addEventListener('click',()=>{if(tariffControl.recall(memory))status.textContent='Gares renseignées. Vérifier le tarif actuel et confirmer leur correspondance avec la nouvelle portion.'});
  const fmt=(n,unit)=>(unit==='min'?Math.round(n/60):n/1000).toLocaleString('fr-FR',{maximumFractionDigits:unit==='min'?0:1})+' '+unit;
@@ -748,14 +857,22 @@ function createSelectedTollDialog({document,calculate,getContext,validateRoute,o
   for(const g of tariffControl.markers()){const [x,y]=project(g.point),c=document.createElementNS(svg.namespaceURI,'circle'),t=document.createElementNS(svg.namespaceURI,'text');c.setAttribute('cx',x);c.setAttribute('cy',y);c.setAttribute('r','12');c.setAttribute('fill','#e9ba66');c.setAttribute('stroke','#09090e');t.setAttribute('x',x);t.setAttribute('y',y+4);t.setAttribute('text-anchor','middle');t.setAttribute('fill','#09090e');t.setAttribute('font-size','10');t.textContent='P'+g.number;const label=document.createElementNS(svg.namespaceURI,'title');label.textContent='Repère candidat P'+g.number+' : '+g.name;c.append(label);svg.append(c,t)}
   plot.append(svg,make('p','Gris : sans péage · Bleu : proposition · Ambre : portion choisie',{class:'note'}));
  }
+ function renderAccess(state,busy){
+  accessBox.hidden=!accessSourceId;if(!accessSourceId)return;
+  try{const lookup=session.accesses(accessSourceId);if(accessBinding!==lookup.sectionKey){for(const [select,label]of [[accessEntry,'Début de la portion entière'],[accessExit,'Fin de la portion entière']]){select.replaceChildren(make('option',label,{value:''}));for(const g of lookup.rows)select.append(make('option',g.label,{value:g.id}))}accessBinding=lookup.sectionKey}
+   accessEntry.disabled=busy||!lookup.rows.length;accessExit.disabled=busy||!lookup.rows.length;accessCompare.disabled=busy||(!accessEntry.value&&!accessExit.value);accessReset.hidden=!state.accessDraft&&!state.accessChoice;accessReset.disabled=busy;
+   accessNote.textContent=state.accessChoice?state.accessChoice.entryLabel+' → '+state.accessChoice.exitLabel+' · accès calculés, à confirmer.':state.accessDraft?'Comparer les accès choisis avant de sélectionner la nouvelle portion.':lookup.rows.length?lookup.rows.length+' échangeur(s) candidat(s).': 'Aucun échangeur intermédiaire repéré pour cette portion.';
+  }catch(e){accessEntry.disabled=true;accessExit.disabled=true;accessCompare.disabled=true;accessReset.hidden=true;accessNote.textContent=e.message}
+ }
  function render(state){
-  lastState=state;const busy=['comparing','calculating','calculating-stop'].includes(state.status),proposal=state.status==='proposal';
-  recall.disabled=busy||!chosen||!preparedTollPair(memory,tariffs);
+  lastState=state;const busy=['comparing','comparing-access','calculating','calculating-stop'].includes(state.status),proposal=state.status==='proposal';
+  recall.disabled=busy||state.accessDraft||!chosen||!preparedTollPair(memory,tariffs);
   compare.disabled=busy||!['1','2'].includes(vehicleClass.value);vehicleClass.disabled=busy;highway.disabled=busy;limit.disabled=busy;choices.hidden=!state.sections?.length;choices.replaceChildren(legend);
-  for(const s of state.sections||[]){const label=make('label'),radio=make('input','',{type:'radio',name:'selected-toll-section',value:s.id});radio.checked=chosen===s.id;radio.disabled=busy;radio.addEventListener('change',()=>{session.cancel();chosen=s.id;render(session.state())});label.append(radio,make('span','Portion '+s.number+' · '+(s.road||'Route non nommée')+' · '+fmt(s.distance,'km')));choices.append(label)}
-  tariffControl.update({context:state.context,sectionKey:state.sections?.find(s=>s.id===chosen)?.key||null,section:state.sections?.find(s=>s.id===chosen)||null,busy});
-  calculateButton.hidden=!chosen||proposal;calculateButton.disabled=busy;confirm.hidden=!proposal;confirm.disabled=busy;cancel.hidden=!busy;limits.hidden=!chosen;metrics.replaceChildren();
-  const messages={idle:'',comparing:'Comparaison en cours…',choices:state.sections?.length?'Choisir une portion.':'Aucune portion avec une entrée et une sortie repérées.',calculating:'Vérification du parcours et des indications…',proposal:'Prêt à comparer.',confirmed:'Trajet choisi.',closed:'',error:state.error?.message||'Comparaison indisponible.'};status.textContent=messages[state.status]||'';
+  for(const s of state.sections||[]){const label=make('label'),radio=make('input','',{type:'radio',name:'selected-toll-section',value:s.id});radio.checked=chosen===s.id;radio.disabled=busy;radio.addEventListener('change',()=>{session.cancel();chosen=s.id;accessSourceId=state.accessRootId||s.id;render(session.state())});label.append(radio,make('span','Portion '+s.number+' · '+(s.road||'Route non nommée')+' · '+fmt(s.distance,'km')));choices.append(label)}
+  tariffControl.update({context:state.context,sectionKey:state.accessDraft?null:state.sections?.find(s=>s.id===chosen)?.key||null,section:state.sections?.find(s=>s.id===chosen)||null,busy});
+  calculateButton.hidden=!chosen||proposal;calculateButton.disabled=busy||state.accessDraft;confirm.hidden=!proposal;confirm.disabled=busy||state.accessDraft;cancel.hidden=!busy;limits.hidden=!chosen;metrics.replaceChildren();
+  renderAccess(state,busy);
+  const messages={'access-draft':'Comparer les accès choisis.','comparing-access':'Vérification des accès…',idle:'',comparing:'Comparaison en cours…',choices:state.sections?.length?'Choisir une portion.':'Aucune portion avec une entrée et une sortie repérées.',calculating:'Vérification du parcours et des indications…',proposal:'Prêt à comparer.',confirmed:'Trajet choisi.',closed:'',error:state.error?.message||'Comparaison indisponible.'};status.textContent=messages[state.status]||'';
   if(proposal){const p=state.proposal,table=make('table'),caption=make('caption','Comparer avant de choisir');table.append(caption);const rows=[['Parcours','Distance','Conduite'],['Sans péage',fmt(state.baseline.distance,'km'),fmt(state.baseline.duration,'min')],['Avec cette portion',fmt(p.route.distance,'km'),fmt(p.route.duration,'min')]];
    rows.forEach((row,i)=>{const tr=make('tr');row.forEach((text,j)=>tr.append(make(i===0||j===0?'th':'td',text,i===0?{scope:'col'}:j===0?{scope:'row'}:{})));table.append(tr)});metrics.append(table,make('p',p.estimate?'Péage estimé : '+(p.estimate.cents/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'})+' · gares déclarées':p.price?'Péage : '+(p.price.cents/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'}):'Péage : prix inconnu',{class:'selected-toll-price'}));
   }
@@ -764,19 +881,22 @@ function createSelectedTollDialog({document,calculate,getContext,validateRoute,o
  const attempt=async fn=>{const own=++operation,current=session;try{await fn()}catch(e){if(dialog.open&&operation===own&&session===current)status.textContent=e.message}};
  function end(){operation++;mapCleanup?.();mapCleanup=null;session?.close();if(dialog.open)dialog.close();if(trigger?.isConnected&&!document.querySelector('dialog[open]'))trigger.focus()}
  close.addEventListener('click',end);dialog.addEventListener('cancel',e=>{e.preventDefault();end()});dialog.addEventListener('close',()=>{if(session?.state().status!=='closed')end()});cancel.addEventListener('click',()=>{operation++;session.cancel()});
- compare.addEventListener('click',()=>{chosen=null;attempt(()=>session.compare({allowHighwayOnSection:highway.checked}))});
- highway.addEventListener('change',()=>{operation++;session?.close();session=newSession();chosen=null;render({status:'idle'})});
+ compare.addEventListener('click',()=>{chosen=null;accessSourceId=null;accessBinding='';attempt(()=>session.compare({allowHighwayOnSection:highway.checked}))});
+ highway.addEventListener('change',()=>{operation++;session?.close();session=newSession();chosen=null;accessSourceId=null;accessBinding='';render({status:'idle'})});
  limit.addEventListener('input',()=>{if(lastState.status==='proposal'){operation++;session.cancel();render(session.state())}});
- calculateButton.addEventListener('click',()=>attempt(()=>{let maxCents=null;if(limit.value!==''){const n=Number(limit.value);if(!Number.isFinite(n)||n<0||n>1000||Math.abs(n*100-Math.round(n*100))>1e-7)throw Error('Saisir un plafond en euros, à deux décimales.');maxCents=Math.round(n*100)}return session.choose(chosen,{maxCents,tariffChoice:tariffControl.choice()})}));
- confirm.addEventListener('click',()=>attempt(()=>{const adoption=session.confirm();onAdopt(adoption);end()}));
- vehicleClass.addEventListener('change',()=>{operation++;session?.close();session=newSession();chosen=null;render({status:'idle'})});
- const newSession=()=>createSelectedTollSession({calculate,getContext:()=>({...getContext(),vehicleClass:vehicleClass.value}),validateRoute,tariffs,now,onChange:render});
- return {open(){if(destroyed)throw Error('Écran fermé.');session?.close();session=newSession();trigger=document.activeElement;chosen=null;vehicleClass.value=memory?.vehicleClass||getContext().vehicleClass||'';highway.checked=memory?.allowHighwayOnSection===true;highwayLabel.hidden=!getContext().avoid.includes('highways');limit.value='';tariffControl.reset();render({status:'idle'});dialog.showModal();compare.focus()},close:end,destroy(){end();dialog.remove();style.remove();destroyed=true},state:()=>session?.state()||{status:'idle'}};
+ calculateButton.addEventListener('click',()=>attempt(()=>{if(lastState.accessDraft)throw Error('Comparer les accès choisis.');let maxCents=null;if(limit.value!==''){const n=Number(limit.value);if(!Number.isFinite(n)||n<0||n>1000||Math.abs(n*100-Math.round(n*100))>1e-7)throw Error('Saisir un plafond en euros, à deux décimales.');maxCents=Math.round(n*100)}return session.choose(chosen,{maxCents,tariffChoice:tariffControl.choice()})}));
+ confirm.addEventListener('click',()=>attempt(()=>{if(lastState.accessDraft)throw Error('Comparer les accès choisis.');const adoption=session.confirm();onAdopt(adoption);end()}));
+ vehicleClass.addEventListener('change',()=>{operation++;session?.close();session=newSession();chosen=null;accessSourceId=null;accessBinding='';render({status:'idle'})});
+ for(const select of [accessEntry,accessExit])select.addEventListener('change',()=>{operation++;chosen=null;tariffControl.reset();session.stageAccess(accessSourceId)});
+ accessCompare.addEventListener('click',()=>{chosen=null;attempt(()=>session.shorten(accessSourceId,{entryId:accessEntry.value,exitId:accessExit.value}))});
+ accessReset.addEventListener('click',()=>{operation++;chosen=null;accessSourceId=null;accessBinding='';tariffControl.reset();session.resetAccess()});
+ const newSession=()=>createSelectedTollSession({calculate,getContext:()=>({...getContext(),vehicleClass:vehicleClass.value}),validateRoute,tariffs,inventory,now,onChange:render});
+ return {open(){if(destroyed)throw Error('Écran fermé.');session?.close();session=newSession();trigger=document.activeElement;chosen=null;accessSourceId=null;accessBinding='';vehicleClass.value=memory?.vehicleClass||getContext().vehicleClass||'';highway.checked=memory?.allowHighwayOnSection===true;highwayLabel.hidden=!getContext().avoid.includes('highways');limit.value='';tariffControl.reset();render({status:'idle'});dialog.showModal();compare.focus()},close:end,destroy(){end();dialog.remove();style.remove();destroyed=true},state:()=>session?.state()||{status:'idle'}};
 }
 
 return {createSelectedTollDialog};
 })();
-return Object.freeze(Object.assign({},module0,module1,module2,module3,module4,module5,module6,module7,module8,module9,module10));
+return Object.freeze(Object.assign({},module0,module1,module2,module3,module4,module5,module6,module7,module8,module9,module10,module11));
 })();
 // END SELECTED TOLLS GENERATED
 // BEGIN SOURCES DATA MODEL

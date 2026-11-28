@@ -1,5 +1,12 @@
 // A bounded contract, shared by collection and publication: removing a case is not a pass.
 export const compatibilityRoadCases = [
+  "selected toll access: two interchanges shorten the route only after explicit adoption",
+  "selected toll access: changing access clears the proposal and reset preserves the original route",
+  "selected toll access: reverse choices and quota cannot replace the current trip",
+  "selected toll access: a single entry or exit preserves the opposite boundary",
+  "selected toll access: changing an access removes the declared tariff confirmation",
+  "selected toll access: keyboard and enlarged text keep access choices and closure usable",
+
   "prepared toll: save reload and explicitly choose a fresh portion and tariff",
   "prepared toll: optional budget consent excludes the old fare but keeps the chosen geometry",
   "prepared toll: unknown price remains unknown in the saved portion",

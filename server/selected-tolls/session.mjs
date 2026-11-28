@@ -2,6 +2,7 @@
 import {createPlanner,sections,selectionKey} from './planner.mjs';
 import {declaredSectionTariff,currentDeclaredTariff} from './tariffs.mjs';
 import {joinInstructions,withOutsideStop,meters} from './route-adapter.mjs';
+import {accessCandidates,resolveAccessChoice,buildAccessReference} from './access.mjs';
 const copy=v=>structuredClone(v),finite=n=>typeof n==='number'&&Number.isFinite(n),point=p=>Array.isArray(p)&&p.length===2&&p.every(finite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=90;
 const same=(a,b)=>point(a)&&point(b)&&a.every((n,i)=>Math.abs(n-b[i])<=1e-7);
 const fail=(code,message)=>{throw Object.assign(Error(message),{code})};
@@ -19,9 +20,10 @@ const signature=c=>JSON.stringify(c);
  * state()/onChange contain copies. Confirmation consumes a private proposal once.
  * No storage writes, GPS start, fare inference or application mutation happens here.
  */
-export function createSelectedTollSession({calculate,getContext,validateRoute=()=>{},onChange=()=>{},tariffs=null,now=Date.now}={}){
+export function createSelectedTollSession({calculate,getContext,validateRoute=()=>{},onChange=()=>{},tariffs=null,inventory=null,now=Date.now}={}){
  need([calculate,getContext,validateRoute,onChange,now].every(v=>typeof v==='function'),'Session de comparaison non configurée.');
- let state={status:'idle'},sequence=0,job=null,closed=false,comparison=null,pending=null,active=null,stopProposal=null;
+ inventory=copy(inventory);const accessCache=new Map();
+ let state={status:'idle'},sequence=0,job=null,closed=false,comparison=null,rootComparison=null,rootView=null,pending=null,active=null,stopProposal=null;
  const publish=next=>{state=freeze(copy(next));onChange(copy(state));return copy(state)};
  const snapshot=()=>copy(state);
  const get=()=>context(getContext());
@@ -43,7 +45,7 @@ export function createSelectedTollSession({calculate,getContext,validateRoute=()
  return {
   state:snapshot,
   async compare({allowHighwayOnSection=false}={}){
-   need(typeof allowHighwayOnSection==='boolean','Exception autoroutière invalide.');const j=begin('comparing');comparison=null;active=null;
+   need(typeof allowHighwayOnSection==='boolean','Exception autoroutière invalide.');const j=begin('comparing');comparison=null;rootComparison=null;rootView=null;accessCache.clear();active=null;
    try{
     const c=j.context,calc=call(j),referenceAvoid=c.avoid.filter(x=>x!=='tollways'&&!(allowHighwayOnSection&&x==='highways'));
     const reference=await calc({coordinates:c.coordinates,avoid:referenceAvoid});
@@ -54,9 +56,37 @@ export function createSelectedTollSession({calculate,getContext,validateRoute=()
     const baseline=await calc({coordinates:endpoints,avoid:c.avoid});
     const baselineRoute=await joinInstructions([baseline],{calculate:calc,avoid:c.avoid,now,signal:j.controller.signal});
     validateFree(baselineRoute,referenceRoute.graphDate,...endpoints,c.avoid);guard(j);
-    comparison={signature:j.signature,context:c,reference,baseline,baselineRoute,allowHighwayOnSection};
+    comparison={signature:j.signature,context:c,reference,baseline,baselineRoute,allowHighwayOnSection};rootComparison=comparison;
     const choices=sections(reference).map((s,index)=>({...s,key:selectionKey(reference,s.id),number:index+1,road:[...new Set(reference.steps.filter(step=>step.way_points[0]<s.to&&step.way_points[1]>s.from).map(step=>step.name).filter(name=>name&&name!=='-'))].slice(0,3).join(' / '),coordinates:reference.coordinates.slice(s.from,s.to+1),distance:reference.coordinates.slice(s.from+1,s.to+1).reduce((n,p,i)=>n+meters(reference.coordinates[s.from+i],p),0),price:null}));
-    return publish({status:'choices',context:c,baseline:baselineRoute,reference:referenceRoute,sections:choices,allowHighwayOnSection,proposal:null,error:null});
+    rootView={status:'choices',context:c,baseline:baselineRoute,reference:referenceRoute,sections:choices,allowHighwayOnSection,proposal:null,error:null};return publish(rootView);
+   }catch(e){return catchJob(j,e)}
+  },
+  accesses(sectionId){
+   need(rootComparison&&rootView,'Comparer les parcours avant les accès.');const parent=rootView.sections.find(s=>s.id===sectionId);need(parent,'Portion initiale absente.');if(!accessCache.has(sectionId))accessCache.set(sectionId,accessCandidates(parent,rootComparison.baseline,inventory));return copy(accessCache.get(sectionId));
+  },
+  stageAccess(sectionId){
+   need(rootComparison&&rootView?.sections.some(s=>s.id===sectionId),'Portion initiale absente.');cancel();comparison=null;return publish({...rootView,status:'access-draft',accessRootId:sectionId,accessDraft:true,proposal:null});
+  },
+  resetAccess(){
+   need(rootComparison&&rootView,'Comparaison initiale absente.');cancel();comparison=rootComparison;return publish(rootView);
+  },
+  async shorten(sectionId,{entryId='',exitId=''}={}){
+   need(rootComparison&&rootView,'Comparer les parcours avant les accès.');const root=rootComparison,parent=rootView.sections.find(s=>s.id===sectionId);need(parent,'Portion initiale absente.');
+   cancel();comparison=null;publish({...rootView,status:'access-draft',accessRootId:sectionId,accessDraft:true,proposal:null});
+   const j=begin('comparing-access',root);
+   try{
+    const candidates=accessCandidates(parent,root.baseline,inventory),choice=resolveAccessChoice(parent,root.baseline,candidates,entryId,exitId);
+    for(const r of [root.reference,root.baseline])need(now()>=Date.parse(r.observedAt)&&now()-Date.parse(r.observedAt)<=300000,'Comparaison ancienne : comparer à nouveau les parcours.');
+    const calc=call(j),outside=root.context.avoid,inside=outside.filter(x=>x!=='tollways'&&!(root.allowHighwayOnSection&&x==='highways')),start=root.baseline.coordinates[0],end=root.baseline.coordinates.at(-1);
+    const calculatePart=async(a,b,avoid)=>{const r=await calc({coordinates:[a,b],avoid});await joinInstructions([r],{calculate:calc,avoid,now,signal:j.controller.signal});return r};
+    const before=choice.entry?await calculatePart(start,choice.entryAnchor,outside):null;
+    const after=choice.exit?await calculatePart(choice.exitAnchor,end,outside):null;
+    const middle=await calculatePart(choice.entryAnchor,choice.exitAnchor,inside);guard(j);
+    const result=buildAccessReference(root,parent,choice,{before,middle,after},now());guard(j);
+    const r=result.reference,selected=result.section,road=[...new Set(r.steps.filter(s=>s.way_points[0]<selected.to&&s.way_points[1]>selected.from).map(s=>s.name).filter(n=>n&&n!=='-'))].slice(0,3).join(' / ');
+    comparison={...root,reference:r,accessChoice:result.accessChoice};
+    const referenceRoute={geometry:{type:'LineString',coordinates:copy(r.coordinates)},distance:r.distance,duration:r.duration,provider:'openrouteservice',graphDate:r.graphDate,observedAt:r.observedAt,qualification:'COMPARISON_GEOMETRY_ONLY'};
+    return publish({...rootView,status:'choices',reference:referenceRoute,sections:[{...selected,number:1,road,distance:selected.coordinates.slice(1).reduce((n,p,i)=>n+meters(selected.coordinates[i],p),0),price:null}],accessRootId:sectionId,accessDraft:false,accessChoice:result.accessChoice,proposal:null,error:null});
    }catch(e){return catchJob(j,e)}
   },
   async choose(sectionId,{quote=null,maxCents=null,tariffChoice=null}={}){
@@ -77,7 +107,7 @@ export function createSelectedTollSession({calculate,getContext,validateRoute=()
    need(pending&&state.status==='proposal','Aucune proposition prête à confirmer.');const p=pending;guard(p.job);
    validateRoute(copy(p.route),{kind:'selection',context:copy(p.job.context)});guard(p.job);
    if(p.estimate)need(currentDeclaredTariff(tariffs,p.estimate,get(),p.proposal.sectionKey,now()),'Tarif ancien ou modifié : comparer à nouveau.');
-   const confirmed=p.planner.confirm(p.proposal,get().revision,{signal:p.job.controller.signal}),selection={...confirmed,...(p.estimate?{estimate:copy(p.estimate)}:{})};
+   const confirmed=p.planner.confirm(p.proposal,get().revision,{signal:p.job.controller.signal}),selection={...confirmed,...(p.estimate?{estimate:copy(p.estimate)}:{}),...(comparison.accessChoice?{accessChoice:copy(comparison.accessChoice)}:{})};
    active={selection,route:copy(p.route),signature:p.signature,stop:null};pending=null;
    publish({...state,status:'confirmed',proposal:null,active});return copy(active);
   },
@@ -95,6 +125,6 @@ export function createSelectedTollSession({calculate,getContext,validateRoute=()
    active={...active,route:copy(p.proposal.route),stop:copy(p.stop)};stopProposal=null;publish({...state,status:'confirmed',active,stopProposal:null});return copy(active);
   },
   cancel(){cancel();publish({...state,status:comparison?'choices':'idle',proposal:null,stopProposal:null,error:null})},
-  close(){cancel();closed=true;comparison=null;active=null;publish({status:'closed'})}
+  close(){cancel();closed=true;comparison=null;rootComparison=null;rootView=null;accessCache.clear();active=null;publish({status:'closed'})}
  };
 }
