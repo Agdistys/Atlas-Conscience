@@ -30,9 +30,9 @@ Annuler, fermer, changer de classe ou revenir à la portion entière ne doit pas
 
 ## ♿ Carte, clavier et affichage réduit
 
-Les repères possèdent un nom accessible comprenant leur numéro et le nom de l’accès. Ils sont activables au clavier. Les actions incompatibles restent désactivées aussi dans l’infobulle. Après un choix, le focus retourne au menu modifié ; la fermeture rend le focus au bouton d’origine.
+Les repères possèdent un nom accessible comprenant leur numéro et le nom de l’accès. Ils sont activables au clavier ou par pression tactile. Sur une tablette utilisant une souris, le repère reste stable pendant l’appui afin de conserver le clic. Les infobulles apparaissent directement avec leur contraste définitif. Les actions incompatibles restent désactivées aussi dans l’infobulle. Après un choix, le focus retourne au menu modifié ; la fermeture rend le focus au bouton d’origine.
 
-Lorsque la carte Leaflet n’est pas disponible, le schéma conserve des repères sélectionnables et les deux actions. Les menus restent disponibles. Les vérifications couvrent une largeur de 390 pixels, un écran large, le texte agrandi et l’absence de débordement horizontal. Elles ne remplacent pas un essai tactile sur un téléphone Android physique.
+Lorsque la carte Leaflet n’est pas disponible, le schéma conserve des repères sélectionnables et les deux actions. Les menus restent disponibles. Les vérifications couvrent les formats téléphone, tablette de 768 pixels et écran large, le texte agrandi et l’absence de débordement horizontal. Elles ne remplacent pas un essai tactile sur un téléphone Android physique.
 
 ## 🧪 Qualification publique bornée dans les deux sens
 
@@ -44,6 +44,6 @@ Une réussite sur ces parcours ne qualifie pas toute la France, tous les échang
 
 ## 🛠️ Recette et suite du chantier
 
-La recette vérifie la sélection depuis les menus et la carte, les paires répétées ou inversées, les choix à une seule limite, l’invalidation des montants, le refus avant réseau, le fonctionnement au clavier et le schéma de secours. Elle distingue les contrôles unitaires, les essais navigateur, les vérifications GitHub, les deux calculs publics réels et le rejeu de l’interface publiée. Les sources, réponses et versions de livraison sont consignées dans l’atelier.
+La recette vérifie la sélection depuis les menus et la carte, les paires répétées ou inversées, les choix à une seule limite, les cibles proches regroupées, les pressions tactiles, l’invalidation des montants, le refus avant réseau, le fonctionnement au clavier et le schéma de secours. Elle distingue les contrôles unitaires, les essais navigateur, les vérifications GitHub, les deux calculs publics réels et le rejeu de l’interface publiée. Les sources, réponses et versions de livraison sont consignées dans l’atelier.
 
 La suite prioritaire concerne le contrôle des approches autour des accès et la lisibilité de la portion pendant le guidage. Les essais physiques Android restent à réaliser. La qualification d’un tarif effectivement traversé et d’un plafond garanti reste séparée de l’estimation déclarée existante.
