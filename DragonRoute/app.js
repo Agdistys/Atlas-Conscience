@@ -6944,7 +6944,7 @@ function drawBikes(rows,reset){
  $('bikesMap').hidden=false;$('bikesMapNote').textContent='Les numéros relient la carte à la liste. Un point indique une station, sans garantie de disponibilité. Aucun itinéraire vélo calculé.';
  if(!bikesMap){bikesMap=L.map('bikesMap');L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',maxZoom:19}).addTo(bikesMap)}
  if(bikesLayer)bikesLayer.remove();bikesLayer=L.featureGroup().addTo(bikesMap);
- for(const r of rows){const icon=L.divIcon({className:'bike-marker',html:'<span>'+r.number+'</span>',iconSize:[44,44],iconAnchor:[22,22]});const marker=L.marker([r.lat,r.lon],{icon,title:r.name,alt:'Station '+r.number+' · '+r.name,keyboard:true}).addTo(bikesLayer);marker.on('click',()=>selectBike(r.id,false))}
+ for(const r of rows){const icon=L.divIcon({className:'bike-marker',html:'<span>'+r.number+'</span>',iconSize:[44,44],iconAnchor:[22,22]});const marker=L.marker([r.lat,r.lon],{icon,title:r.name,alt:'Station '+r.number+' · '+r.name,keyboard:true}).addTo(bikesLayer);marker.on('click',()=>selectBike(r.id,false));marker.on('keydown',e=>{if(['Enter',' '].includes(e.originalEvent.key)){L.DomEvent.preventDefault(e.originalEvent);selectBike(r.id,false)}})}
  bikesMap.invalidateSize();if(reset||!bikesMap._loaded)bikesMap.fitBounds(bikesLayer.getBounds(),{padding:[25,25],maxZoom:15});
 }
 function selectBike(id,center){
@@ -8948,6 +8948,13 @@ window.addEventListener("unhandledrejection",e=>dbg("Unhandled",e.reason?.messag
 for(const dialog of document.querySelectorAll('dialog')){
  const heading=dialog.querySelector('.dialog-heading');if(!heading)continue;
  new ResizeObserver(()=>dialog.style.setProperty('--dialog-heading-height',`${heading.getBoundingClientRect().height}px`)).observe(heading);
+ // Leaflet focuses its map on mousedown. Native focus scrolling can move a
+ // pressed marker before mouseup, losing the click inside a scrollable dialog.
+ let mapPress=null;
+ const rememberMapPress=event=>{const map=event.target instanceof Element?event.target.closest('.leaflet-container'):null;mapPress=map&&dialog.contains(map)?{map,top:dialog.scrollTop,left:dialog.scrollLeft}:null};
+ for(const type of ['pointerdown','mousedown'])dialog.addEventListener(type,rememberMapPress,true);
+ for(const type of ['pointerup','mouseup','pointercancel'])document.addEventListener(type,()=>{mapPress=null},true);
+ dialog.addEventListener('close',()=>{mapPress=null});
  dialog.addEventListener('keydown',event=>{
   if(event.key!=='Tab'||!dialog.matches(':modal'))return;
   const controls=[...dialog.querySelectorAll('button,input,select,textarea,a[href],summary,[tabindex]')].filter(e=>e.tabIndex>=0&&!e.matches(':disabled')&&e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden');
@@ -8958,6 +8965,7 @@ for(const dialog of document.querySelectorAll('dialog')){
  dialog.addEventListener('focusin',event=>{
   if(!dialog.open||heading.contains(event.target))return;
   const target=event.target;if(!(target instanceof HTMLElement))return;
+  if(mapPress?.map.contains(target)){dialog.scrollTop=mapPress.top;dialog.scrollLeft=mapPress.left;return}
   const top=heading.getBoundingClientRect().bottom+12,rect=target.getBoundingClientRect();
   if(rect.top<top)dialog.scrollBy({top:rect.top-top,behavior:'instant'});
  });

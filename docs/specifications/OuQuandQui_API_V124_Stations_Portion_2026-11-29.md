@@ -30,6 +30,8 @@ Les données de stations ont été consultées dans le flux officiel DGCCRF. La 
 
 Les réponses archivées servent ensuite aux tests sans nouveaux appels de routage. Les parcours avec stations avant et après sont vérifiés séparément des refus synthétiques d’accès et des erreurs de quota. Le défaut de continuation a été reproduit sur la version précédente avant correction. Les captures vérifient la carte et les commandes ; les positions et interruptions du banc restent simulées.
 
+Le contrôle complet a également révélé un déplacement de la fenêtre lors de l’appui sur un point de carte. Ce défaut a été reproduit près du bord inférieur : la prise de focus déplaçait le point avant le relâchement. Les cartes en fenêtre conservent désormais leur position pendant cet appui. Les points Vélo’v sont aussi sélectionnables avec Entrée ou Espace, avec retour à la fiche correspondante. Le contrôle couvre le pointeur et le clavier sans ajouter de requête réseau.
+
 ## 🧭 Limites et suite
 
 Le point calculé à proximité d’une station ne certifie ni son entrée physique, ni la compatibilité d’un auvent, ni son stock. Les prix gardent leurs dates et l’estimation de péage reste distincte d’un paiement vérifié. Le plafond strict demeure indisponible sans source tarifaire suffisamment qualifiée.

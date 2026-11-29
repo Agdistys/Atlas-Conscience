@@ -144,6 +144,7 @@ export const compatibilityRoadCases = [
 ];
 // Additional autonomous-mode flows use the same assertions as Chromium.
 export const compatibilityModeCases = [
+  'cartes en fenêtre : sélection au pointeur stable près du bord et accès clavier conservé',
   "fauteuil : pistes reçues et limites lisibles, aucun classement compatible ni routage standard",
   "fauteuil : conservation, lecture hors ligne et reprise gardent le besoin sans nouvelle requête",
   "accès modes : cinq entrées avant le véhicule, limites visibles et aucun effet externe",
