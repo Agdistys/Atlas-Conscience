@@ -16,6 +16,8 @@ concurrency:
 jobs:
   publish:
     if: vars.PAGES_PREVIEWS_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    env:
+      PAGES_ARTIFACT_NAME: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -100,14 +102,28 @@ jobs:
             git -C cache push origin HEAD:gh-pages
           fi
       - name: Upload assembled Pages site
+        id: pages_artifact
         if: steps.plan.outputs.publish == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
+          name: ${{ env.PAGES_ARTIFACT_NAME }}
           path: site
+      - name: Wait for the uploaded archive
+        if: steps.plan.outputs.publish == 'true'
+        uses: actions/github-script@v7
+        env:
+          PAGES_ARTIFACT_ID: ${{ steps.pages_artifact.outputs.artifact_id }}
+        with:
+          script: |
+            const wait = require('./source/tests/pages/artifact.cjs');
+            await wait({ github, context, core, expectedId: process.env.PAGES_ARTIFACT_ID,
+              expectedName: process.env.PAGES_ARTIFACT_NAME });
       - name: Publish Pages site
         if: steps.plan.outputs.publish == 'true'
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}
       - name: Verify and link the live preview
         if: steps.plan.outputs.publish == 'true' && steps.plan.outputs.pr != ''
         uses: actions/github-script@v7
