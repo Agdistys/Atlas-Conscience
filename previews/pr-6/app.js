@@ -237,6 +237,10 @@ const same=(a,b)=>a?.length===2&&b?.length===2&&a.every((n,i)=>Math.abs(n-b[i])<
 const check=signal=>{if(signal?.aborted)fail('CANCELLED','Calcul annulé.')};
 const freeze=o=>{if(o&&typeof o==='object'){for(const v of Object.values(o))freeze(v);Object.freeze(o)}return o};
 function meters(a,b){const rad=Math.PI/180,x=Math.sin((b[1]-a[1])*rad/2)**2+Math.cos(a[1]*rad)*Math.cos(b[1]*rad)*Math.sin((b[0]-a[0])*rad/2)**2;return 12742000*Math.asin(Math.min(1,Math.sqrt(x)))}
+function requireStationAccess(actual,requested){
+ const distance=meters(actual,requested);
+ if(!finite(distance)||distance>20)throw Object.assign(Error('Accès routier à la station trop éloigné : cette candidate ne peut pas être comparée.'),{code:'STATION_ACCESS_UNVERIFIED',noRoute:true});
+}
 function detailedRoute(data,receivedAt){
  const route=normalizeOrs(data,receivedAt),raw=data.features[0].properties.segments[0].steps,n=route.coordinates.length-1;
  require(Array.isArray(raw)&&raw.length>=2&&raw.length<=3000,'Manœuvres absentes ou trop nombreuses.');let cursor=0;
@@ -340,7 +344,7 @@ async function withOutsideStop(input,stop,{calculate,avoid=['tollways'],allowHig
  require(!same(stop.point,start)&&!same(stop.point,end),'L’arrêt doit être distinct des limites de la portion.');
  const request=async(a,b)=>{check(signal);const r=validatePart(await calculate({coordinates:[copy(a),copy(b)],avoid:[...avoid],vehicle:{type:'car'},alternatives:false},{signal,purpose:'station-access'}));check(signal);outside(r);return r};
  const first=await request(start,stop.point),actual=first.coordinates.at(-1);
- require(same(first.coordinates[0],start)&&meters(actual,stop.point)<=20,'Accès routier à la station trop éloigné.');
+ require(same(first.coordinates[0],start),'Départ du trajet vers la station non raccordé.');requireStationAccess(actual,stop.point);
  require(!same(actual,start)&&!same(actual,end),'Arrêt rattaché à une limite du trajet.');
  const second=await request(actual,end);require(same(second.coordinates[0],actual)&&same(second.coordinates.at(-1),end),'Raccordement de l’arrêt non exact.');
  parts.splice(index,1,first,second);
@@ -348,11 +352,11 @@ async function withOutsideStop(input,stop,{calculate,avoid=['tollways'],allowHig
  return freeze({kind:'selected-toll-station-proposal',route,stop:{side:stop.side,requestedPoint:stop.point,roadPoint:copy(actual),snapMeters:meters(actual,stop.point),physicalEntranceVerified:false},parts,stopAfter:[index],requiresConfirmation:true,price:null});
 }
 
-return {meters,detailedRoute,maneuver,joinInstructions,withOutsideStop};
+return {meters,requireStationAccess,detailedRoute,maneuver,joinInstructions,withOutsideStop};
 })();
 const module5=(()=>{
 // The exception has a lifecycle: upcoming, currently traversed, then permanently passed.
-const {detailedRoute,joinInstructions,meters}=module4;
+const {detailedRoute,joinInstructions,meters,requireStationAccess}=module4;
 const copy=v=>structuredClone(v),finite=n=>typeof n==='number'&&Number.isFinite(n),point=p=>Array.isArray(p)&&p.length===2&&p.every(finite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=90;
 const same=(a,b)=>point(a)&&point(b)&&a.every((n,i)=>Math.abs(n-b[i])<=1e-7);
 const fail=(code,message)=>{throw Object.assign(new Error(message),{code})};
@@ -431,7 +435,8 @@ async function recalculateSelected({selection,progress,position,destination,stop
  const request=async(target,kind,realStop=false)=>{
   check(signal);need(!same(current,target),'Étape restante dégénérée.');const from=copy(current),constraints=kind==='free'?avoid:avoid.filter(x=>x!=='tollways'&&!(allowHighway&&x==='highways'));
   const response=await calculate({coordinates:[from,copy(target)],avoid:[...constraints],vehicle:{type:'car'},alternatives:false},{signal,purpose:'remaining-'+kind});check(signal);const r=validateDetails(response);fresh(r);need(r.graphDate===paid.graphDate,'Le réseau a changé : nouvelle comparaison nécessaire.');
-  need(first?meters(r.coordinates[0],from)<=20:same(r.coordinates[0],from),'Départ du recalcul non raccordé.');need(realStop?meters(r.coordinates.at(-1),target)<=20:same(r.coordinates.at(-1),target),'Arrivée du recalcul non raccordée.');
+  need(first?meters(r.coordinates[0],from)<=20:same(r.coordinates[0],from),'Départ du recalcul non raccordé.');
+  if(realStop)requireStationAccess(r.coordinates.at(-1),target);else need(same(r.coordinates.at(-1),target),'Arrivée du recalcul non raccordée.');
   for(const [name,flag] of [['highways',1],['ferries',8]])if(avoid.includes(name)&&r.categories.some((v,i)=>(v&flag)&&!(name==='highways'&&allowHighway&&kind!=='free'&&r.tolls[i]===1)))fail('EXCLUSION_LOST','Un évitement a changé pendant le recalcul.');
   if(kind==='free'){if(r.tolls.some(Boolean)||r.categories.some(v=>v&2))fail('TOLL_OUTSIDE','Un péage apparaît hors de la portion autorisée.')}
   else{
@@ -815,7 +820,7 @@ function createRelayCalculator({fetchImpl=fetch,now=Date.now,timeoutMs=25000}={}
    const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(dataBytes));
    if(!response.ok){const code=typeof data?.error?.code==='string'?data.error.code:'ROUTING_UNAVAILABLE';
     if(response.status===429){const raw=response.headers.get('Retry-After'),seconds=raw&&/^\d+$/.test(raw)?Math.min(86400,Math.max(1,Number(raw))):code==='DAILY_LIMIT'?Math.ceil((Date.parse(new Date(now()).toISOString().slice(0,10)+'T00:00:00Z')+86400000-now())/1000):60;notBefore=now()+seconds*1000}
-    throw Object.assign(Error(messages[code]||'Calcul indisponible. Réessayer volontairement plus tard.'),{code,retryAt:notBefore||null});
+    throw Object.assign(Error(messages[code]||'Calcul indisponible. Réessayer volontairement plus tard.'),{code,retryAt:notBefore||null,...(response.status===422&&code==='ROAD_ACCESS_RESTRICTED'?{noRoute:true}:{})});
    }
    if(signal?.aborted||controller.signal.aborted)throw Object.assign(Error('Calcul annulé.'),{code:'CANCELLED'});
    // Freshness is the local receipt time, not a provider timestamp or fixture field.
@@ -6939,7 +6944,7 @@ function drawBikes(rows,reset){
  $('bikesMap').hidden=false;$('bikesMapNote').textContent='Les numéros relient la carte à la liste. Un point indique une station, sans garantie de disponibilité. Aucun itinéraire vélo calculé.';
  if(!bikesMap){bikesMap=L.map('bikesMap');L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',maxZoom:19}).addTo(bikesMap)}
  if(bikesLayer)bikesLayer.remove();bikesLayer=L.featureGroup().addTo(bikesMap);
- for(const r of rows){const icon=L.divIcon({className:'bike-marker',html:'<span>'+r.number+'</span>',iconSize:[44,44],iconAnchor:[22,22]});const marker=L.marker([r.lat,r.lon],{icon,title:r.name,alt:'Station '+r.number+' · '+r.name,keyboard:true}).addTo(bikesLayer);marker.on('click',()=>selectBike(r.id,false))}
+ for(const r of rows){const icon=L.divIcon({className:'bike-marker',html:'<span>'+r.number+'</span>',iconSize:[44,44],iconAnchor:[22,22]});const marker=L.marker([r.lat,r.lon],{icon,title:r.name,alt:'Station '+r.number+' · '+r.name,keyboard:true}).addTo(bikesLayer);marker.on('click',()=>selectBike(r.id,false));marker.on('keydown',e=>{if(['Enter',' '].includes(e.originalEvent.key)){L.DomEvent.preventDefault(e.originalEvent);selectBike(r.id,false)}})}
  bikesMap.invalidateSize();if(reset||!bikesMap._loaded)bikesMap.fitBounds(bikesLayer.getBounds(),{padding:[25,25],maxZoom:15});
 }
 function selectBike(id,center){
@@ -8943,6 +8948,13 @@ window.addEventListener("unhandledrejection",e=>dbg("Unhandled",e.reason?.messag
 for(const dialog of document.querySelectorAll('dialog')){
  const heading=dialog.querySelector('.dialog-heading');if(!heading)continue;
  new ResizeObserver(()=>dialog.style.setProperty('--dialog-heading-height',`${heading.getBoundingClientRect().height}px`)).observe(heading);
+ // Leaflet focuses its map on mousedown. Native focus scrolling can move a
+ // pressed marker before mouseup, losing the click inside a scrollable dialog.
+ let mapPress=null;
+ const rememberMapPress=event=>{const map=event.target instanceof Element?event.target.closest('.leaflet-container'):null;mapPress=map&&dialog.contains(map)?{map,top:dialog.scrollTop,left:dialog.scrollLeft}:null};
+ for(const type of ['pointerdown','mousedown'])dialog.addEventListener(type,rememberMapPress,true);
+ for(const type of ['pointerup','mouseup','pointercancel'])document.addEventListener(type,()=>{mapPress=null},true);
+ dialog.addEventListener('close',()=>{mapPress=null});
  dialog.addEventListener('keydown',event=>{
   if(event.key!=='Tab'||!dialog.matches(':modal'))return;
   const controls=[...dialog.querySelectorAll('button,input,select,textarea,a[href],summary,[tabindex]')].filter(e=>e.tabIndex>=0&&!e.matches(':disabled')&&e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden');
@@ -8953,6 +8965,7 @@ for(const dialog of document.querySelectorAll('dialog')){
  dialog.addEventListener('focusin',event=>{
   if(!dialog.open||heading.contains(event.target))return;
   const target=event.target;if(!(target instanceof HTMLElement))return;
+  if(mapPress?.map.contains(target)){dialog.scrollTop=mapPress.top;dialog.scrollLeft=mapPress.left;return}
   const top=heading.getBoundingClientRect().bottom+12,rect=target.getBoundingClientRect();
   if(rect.top<top)dialog.scrollBy({top:rect.top-top,behavior:'instant'});
  });
