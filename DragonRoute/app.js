@@ -8361,7 +8361,7 @@ function selectedTollRouteModel(r,nodes){
 }
 function selectedTollMapView(host,{lines,selected,markers=[],accesses=[],onAccess=()=>{}}){
  if(!window.L||!map)return null;const el=document.createElement('div');el.style.height=accesses.length?'340px':'270px';el.setAttribute('aria-label','Carte de comparaison des portions');host.append(el);
- const m=L.map(el,{attributionControl:true,scrollWheelZoom:false,zoomSnap:.25});L.tileLayer(C.tileUrl,{attribution:'© OpenStreetMap contributors'}).addTo(m);const group=L.featureGroup().addTo(m);
+ const m=L.map(el,{attributionControl:true,scrollWheelZoom:false,zoomSnap:.25,fadeAnimation:false});L.tileLayer(C.tileUrl,{attribution:'© OpenStreetMap contributors'}).addTo(m);const group=L.featureGroup().addTo(m);
  for(const l of lines)L.polyline(l.route.map(p=>[p[1],p[0]]),{color:l.color,weight:l.width,opacity:1}).addTo(group);
  if(selected)for(const [name,p]of [['Début',selected.entry],['Fin',selected.exit]])L.circleMarker([p[1],p[0]],{radius:8,color:'#fff',fillColor:'#09090e',fillOpacity:1}).bindTooltip(name,{permanent:!accesses.length,direction:'top'}).addTo(group);
  for(const g of markers){const label=document.createElement('span'),description=document.createElement('span');label.textContent='P'+g.number;description.textContent='P'+g.number+' · '+g.name+' · repère candidat, passage à confirmer';L.circleMarker([g.point[1],g.point[0]],{radius:9,color:'#09090e',fillColor:'#e9ba66',fillOpacity:1}).bindTooltip(label,{permanent:true,direction:'right'}).bindPopup(description).addTo(group);}
