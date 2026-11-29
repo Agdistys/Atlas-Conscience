@@ -542,11 +542,89 @@ function buildAccessReference(root,parent,choice,{before=null,middle,after=null}
 return {accessCandidates,resolveAccessChoice,buildAccessReference};
 })();
 const module7=(()=>{
+const {selectedTariffNetworks}=module1;
+const {meters}=module4;
+const name=value=>typeof value==='string'&&!value.includes('\uFFFD')?value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/’/g,"'").trim().replace(/\s+/g,' ').toUpperCase():'';
+const point=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=90;
+// Explicit label correspondence only. The inventory supplies no tariff/network ID.
+// Source rows 228/229: Valence Nord, 26A900710CD. ASF label: A7 · VALENCE-N.
+// This alias is not a claim about access, direction or actual passage.
+const aliases=[{id:'mte2025-228',name:'VALENCE NORD',road:'26A900710CD',network:'ASF',label:'A7 · VALENCE-N'}];
+function gateTariffCandidates(gate,catalogue){
+ const label=name(gate?.name);if(!label)return [];
+ return Object.entries(selectedTariffNetworks(catalogue)).flatMap(([network,n])=>n.gates.flatMap((text,index)=>{
+  const comparable=network==='ASF'?text.replace(/^[A-Z0-9]+ · /,''):text;
+  const alias=aliases.some(a=>a.id===gate.id&&a.name===label&&a.road===gate.road&&a.network===network&&a.label===text);
+  return name(comparable)===label||alias?[{network,index,label:text,match:alias?'documented-label':'same-label'}]:[];
+ }));
+}
+/** Geographic hints only, in selected-portion order. Never promotes price coverage.
+ * A fixed 30m corridor deliberately excludes many nearby ramps. No result is not
+ * evidence of absence. Separated visits to a gate are ambiguous, never reordered.
+ */
+function locateSectionGates(section,inventory,catalogue){
+ if(!section?.key||!Array.isArray(section.coordinates)||section.coordinates.length<2||section.coordinates.length>100000||!section.coordinates.every(point))throw Error('Portion invalide pour le repérage des gares.');
+ if(inventory?.schemaVersion!==1||!Array.isArray(inventory.gates)||inventory.gates.length>10000)throw Error('Inventaire des gares indisponible. Le choix manuel reste possible.');
+ const radius=30;let total=0;
+ const segments=section.coordinates.slice(1).map((b,i)=>{const a=section.coordinates[i],length=meters(a,b),s={a,b,length,start:total};total+=length;return s}).filter(s=>s.length>0);
+ if(!segments.length)throw Error('Portion sans longueur.');
+ const found=[];const ids=new Set();
+ for(const gate of inventory.gates){
+  if(!gate||typeof gate.id!=='string'||ids.has(gate.id))throw Error('Inventaire des gares ambigu. Le choix manuel reste possible.');ids.add(gate.id);
+  if(!name(gate.name)||!Array.isArray(gate.positions))continue;
+  const hits=[];
+  for(const p of gate.positions){
+   if(!Array.isArray(p)||!point([p[1],p[0]]))continue;
+   const [lat,lon]=p,kx=111320*Math.cos(lat*Math.PI/180),ky=110574;if(kx<1000)continue;
+   for(const s of segments){
+    const {a,b}=s;if(lat<Math.min(a[1],b[1])-radius/ky||lat>Math.max(a[1],b[1])+radius/ky||lon<Math.min(a[0],b[0])-radius/kx||lon>Math.max(a[0],b[0])+radius/kx)continue;
+    const vx=(b[0]-a[0])*kx,vy=(b[1]-a[1])*ky,wx=(lon-a[0])*kx,wy=(lat-a[1])*ky,den=vx*vx+vy*vy,t=den?Math.max(0,Math.min(1,(wx*vx+wy*vy)/den)):0;
+    const distance=Math.hypot(wx-t*vx,wy-t*vy);if(distance<=radius)hits.push({distance,progress:s.start+t*s.length,point:[lon,lat],sourceLine:p[3]});
+   }
+  }
+  if(!hits.length)continue;
+  const best=hits.reduce((a,b)=>a.distance<=b.distance?a:b),ambiguous=hits.reduce((n,x)=>Math.max(n,x.progress),-Infinity)-hits.reduce((n,x)=>Math.min(n,x.progress),Infinity)>150;
+  found.push({id:gate.id,name:gate.name,type:gate.type,road:gate.road,...best,ambiguous,matches:gateTariffCandidates(gate,catalogue)});
+ }
+ found.sort((a,b)=>a.progress-b.progress||a.id.localeCompare(b.id));
+ const rows=found.slice(0,40).map((g,i)=>({...g,number:i+1}));let pair=null;
+ if(found.length===2&&found.every(g=>!g.ambiguous&&g.matches.length===1)&&found[1].progress-found[0].progress>150){
+  const [a,b]=found.map(g=>g.matches[0]),n=selectedTariffNetworks(catalogue)[a.network];
+  if(a.network===b.network&&a.index!==b.index&&n.rows.filter(r=>r[0]===a.index&&r[1]===b.index).length===1)pair={network:a.network,entry:a.index,exit:b.index,entryLabel:a.label,exitLabel:b.label};
+ }
+ return {sectionKey:section.key,source:inventory.source,referenceDate:inventory.referenceDate,radius,total:found.length,rows,pair,coverage:'GEOGRAPHIC_CANDIDATES_ONLY'};
+}
+
+/** Cross-check an already routed access choice against the two geographic hints.
+ * This narrows a declared estimate; it does NOT certify a payment or direction.
+ * No pair is guessed when either the inventory, labels or route is ambiguous.
+ */
+function accessTariffPair(section,accessChoice,inventory,catalogue){
+ if(!accessChoice||accessChoice.coverage!=='ROUTED_ENDPOINTS_NOT_PHYSICAL_VALIDATION'||accessChoice.source!==inventory?.source||accessChoice.referenceDate!==inventory?.referenceDate||(!accessChoice.entryId&&!accessChoice.exitId))return null;
+ let located;try{located=locateSectionGates(section,inventory,catalogue)}catch{return null}
+ if(!located.pair)return null;
+ for(const [side,index,endpoint]of [['entry',0,section.coordinates[0]],['exit',1,section.coordinates.at(-1)]]){
+  const id=accessChoice[side+'Id'];if(!id)continue;
+  const row=located.rows[index];
+  if(row.id!==id||row.name!==accessChoice[side+'Label']||row.type!=='Echangeur'||meters(row.point,endpoint)>100)return null;
+ }
+ return {sectionKey:section.key,pair:structuredClone(located.pair),located,coverage:'ACCESS_MATCHED_DECLARATION_REQUIRED'};
+}
+function assertAccessTariffChoice(section,accessChoice,inventory,catalogue,choice){
+ if(!accessChoice||!choice)return;
+ const binding=accessTariffPair(section,accessChoice,inventory,catalogue);
+ if(!binding||!['network','entry','exit'].every(k=>binding.pair[k]===choice[k]))throw Object.assign(Error('Ces gares ne correspondent pas aux accès choisis. Utiliser la proposition disponible ou conserver un prix inconnu.'),{code:'ACCESS_TARIFF_MISMATCH'});
+}
+
+return {gateTariffCandidates,locateSectionGates,accessTariffPair,assertAccessTariffChoice};
+})();
+const module8=(()=>{
 // Browser-independent interaction state. The host owns the trip and must adopt explicitly.
 const {createPlanner,sections,selectionKey}=module3;
 const {declaredSectionTariff,currentDeclaredTariff}=module1;
 const {joinInstructions,withOutsideStop,meters}=module4;
 const {accessCandidates,resolveAccessChoice,buildAccessReference}=module6;
+const {assertAccessTariffChoice}=module7;
 const copy=v=>structuredClone(v),finite=n=>typeof n==='number'&&Number.isFinite(n),point=p=>Array.isArray(p)&&p.length===2&&p.every(finite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=90;
 const same=(a,b)=>point(a)&&point(b)&&a.every((n,i)=>Math.abs(n-b[i])<=1e-7);
 const fail=(code,message)=>{throw Object.assign(Error(message),{code})};
@@ -638,6 +716,7 @@ function createSelectedTollSession({calculate,getContext,validateRoute=()=>{},on
    try{
     const c=comparison,calc=call(j),planner=createPlanner({calculate:calc,now});
     need(!(quote&&tariffChoice),'Une seule base tarifaire à la fois.');
+    if(tariffChoice&&c.accessChoice){const selected=sections(c.reference).find(s=>s.id===sectionId);need(selected,'Portion absente.');assertAccessTariffChoice({...selected,key:selectionKey(c.reference,sectionId),coordinates:c.reference.coordinates.slice(selected.from,selected.to+1)},c.accessChoice,inventory,tariffs,tariffChoice)}
     const estimate=tariffChoice?declaredSectionTariff(tariffs,tariffChoice,c.context,selectionKey(c.reference,sectionId),now()):null;
     if(estimate&&maxCents!==null)fail('PRICE_LIMIT','Les gares sont déclarées : cette estimation ne valide pas un plafond strict.');
     const proposal=await planner.propose({reference:c.reference,baseline:c.baseline,sectionId,context:c.context,allowHighwayOnSection:c.allowHighwayOnSection,quote,maxCents,signal:j.controller.signal});
@@ -675,7 +754,7 @@ function createSelectedTollSession({calculate,getContext,validateRoute=()=>{},on
 
 return {createSelectedTollSession};
 })();
-const module8=(()=>{
+const module9=(()=>{
 const {detailedRoute}=module4;
 const relayEndpoint='https://ouquandqui-routing.d-serant.workers.dev/api/route';
 const messages={DAILY_LIMIT:'Quota gratuit quotidien atteint. Réessayer demain.',MINUTE_LIMIT:'Calculs trop rapprochés. Réessayer dans une minute.',UPSTREAM_LIMIT:'Service de calcul momentanément limité.',ROAD_ACCESS_RESTRICTED:'Accès routier réservé ou restreint. Choisir un autre point.',ORIGIN_REFUSED:'Cette page n’est pas autorisée à utiliser le service de calcul.',NOT_CONFIGURED:'Service de calcul indisponible.',UPSTREAM_ACCESS:'Service de calcul indisponible.',EXCLUSION_NOT_RESPECTED:'Les évitements ne sont pas confirmés.',INVALID_INSTRUCTIONS:'Les indications ne sont pas suffisamment précises pour ce parcours.'};
@@ -714,66 +793,10 @@ function createRelayCalculator({fetchImpl=fetch,now=Date.now,timeoutMs=25000}={}
 
 return {relayEndpoint,createRelayCalculator};
 })();
-const module9=(()=>{
-const {selectedTariffNetworks}=module1;
-const {meters}=module4;
-const name=value=>typeof value==='string'&&!value.includes('\uFFFD')?value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/’/g,"'").trim().replace(/\s+/g,' ').toUpperCase():'';
-const point=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=90;
-// Explicit label correspondence only. The inventory supplies no tariff/network ID.
-// Source rows 228/229: Valence Nord, 26A900710CD. ASF label: A7 · VALENCE-N.
-// This alias is not a claim about access, direction or actual passage.
-const aliases=[{id:'mte2025-228',name:'VALENCE NORD',road:'26A900710CD',network:'ASF',label:'A7 · VALENCE-N'}];
-function gateTariffCandidates(gate,catalogue){
- const label=name(gate?.name);if(!label)return [];
- return Object.entries(selectedTariffNetworks(catalogue)).flatMap(([network,n])=>n.gates.flatMap((text,index)=>{
-  const comparable=network==='ASF'?text.replace(/^[A-Z0-9]+ · /,''):text;
-  const alias=aliases.some(a=>a.id===gate.id&&a.name===label&&a.road===gate.road&&a.network===network&&a.label===text);
-  return name(comparable)===label||alias?[{network,index,label:text,match:alias?'documented-label':'same-label'}]:[];
- }));
-}
-/** Geographic hints only, in selected-portion order. Never promotes price coverage.
- * A fixed 30m corridor deliberately excludes many nearby ramps. No result is not
- * evidence of absence. Separated visits to a gate are ambiguous, never reordered.
- */
-function locateSectionGates(section,inventory,catalogue){
- if(!section?.key||!Array.isArray(section.coordinates)||section.coordinates.length<2||section.coordinates.length>100000||!section.coordinates.every(point))throw Error('Portion invalide pour le repérage des gares.');
- if(inventory?.schemaVersion!==1||!Array.isArray(inventory.gates)||inventory.gates.length>10000)throw Error('Inventaire des gares indisponible. Le choix manuel reste possible.');
- const radius=30;let total=0;
- const segments=section.coordinates.slice(1).map((b,i)=>{const a=section.coordinates[i],length=meters(a,b),s={a,b,length,start:total};total+=length;return s}).filter(s=>s.length>0);
- if(!segments.length)throw Error('Portion sans longueur.');
- const found=[];const ids=new Set();
- for(const gate of inventory.gates){
-  if(!gate||typeof gate.id!=='string'||ids.has(gate.id))throw Error('Inventaire des gares ambigu. Le choix manuel reste possible.');ids.add(gate.id);
-  if(!name(gate.name)||!Array.isArray(gate.positions))continue;
-  const hits=[];
-  for(const p of gate.positions){
-   if(!Array.isArray(p)||!point([p[1],p[0]]))continue;
-   const [lat,lon]=p,kx=111320*Math.cos(lat*Math.PI/180),ky=110574;if(kx<1000)continue;
-   for(const s of segments){
-    const {a,b}=s;if(lat<Math.min(a[1],b[1])-radius/ky||lat>Math.max(a[1],b[1])+radius/ky||lon<Math.min(a[0],b[0])-radius/kx||lon>Math.max(a[0],b[0])+radius/kx)continue;
-    const vx=(b[0]-a[0])*kx,vy=(b[1]-a[1])*ky,wx=(lon-a[0])*kx,wy=(lat-a[1])*ky,den=vx*vx+vy*vy,t=den?Math.max(0,Math.min(1,(wx*vx+wy*vy)/den)):0;
-    const distance=Math.hypot(wx-t*vx,wy-t*vy);if(distance<=radius)hits.push({distance,progress:s.start+t*s.length,point:[lon,lat],sourceLine:p[3]});
-   }
-  }
-  if(!hits.length)continue;
-  const best=hits.reduce((a,b)=>a.distance<=b.distance?a:b),ambiguous=hits.reduce((n,x)=>Math.max(n,x.progress),-Infinity)-hits.reduce((n,x)=>Math.min(n,x.progress),Infinity)>150;
-  found.push({id:gate.id,name:gate.name,type:gate.type,road:gate.road,...best,ambiguous,matches:gateTariffCandidates(gate,catalogue)});
- }
- found.sort((a,b)=>a.progress-b.progress||a.id.localeCompare(b.id));
- const rows=found.slice(0,40).map((g,i)=>({...g,number:i+1}));let pair=null;
- if(found.length===2&&found.every(g=>!g.ambiguous&&g.matches.length===1)&&found[1].progress-found[0].progress>150){
-  const [a,b]=found.map(g=>g.matches[0]),n=selectedTariffNetworks(catalogue)[a.network];
-  if(a.network===b.network&&a.index!==b.index&&n.rows.filter(r=>r[0]===a.index&&r[1]===b.index).length===1)pair={network:a.network,entry:a.index,exit:b.index,entryLabel:a.label,exitLabel:b.label};
- }
- return {sectionKey:section.key,source:inventory.source,referenceDate:inventory.referenceDate,radius,total:found.length,rows,pair,coverage:'GEOGRAPHIC_CANDIDATES_ONLY'};
-}
-
-return {gateTariffCandidates,locateSectionGates};
-})();
 const module10=(()=>{
 const {selectedTariffNetworks,declaredSectionTariff}=module1;
 const {preparedTollPair}=module2;
-const {locateSectionGates}=module9;
+const {locateSectionGates,accessTariffPair,assertAccessTariffChoice}=module7;
 function createSectionTariffControl({document,catalogue,inventory=null,onChange,onLocate=()=>{},now=Date.now}){
  const make=(tag,text,attrs={})=>{const el=document.createElement(tag);if(text)el.textContent=text;for(const [k,v]of Object.entries(attrs))el.setAttribute(k,v);return el};
  const networks=selectedTariffNetworks(catalogue),root=make('details','',{class:'selected-toll-tariff'});root.append(make('summary','💰 Estimer le péage'));
@@ -784,12 +807,15 @@ function createSectionTariffControl({document,catalogue,inventory=null,onChange,
  confirmLabel.append(confirmed,make('span','Ces gares correspondent à toute la portion choisie'));root.append(output,assumptions,source,confirmLabel,info);
  const options=(select,values,placeholder)=>{select.replaceChildren(make('option',placeholder,{value:''}));for(const [value,label]of values)select.append(make('option',label,{value:String(value)}))};
  options(network,Object.keys(networks).map(id=>[id,id]),'Sans estimation');
- let context=null,sectionKey=null,section=null,binding='',busy=false,located=null;
+ let context=null,sectionKey=null,section=null,binding='',busy=false,located=null,accessChoice=null,accessBinding=null;
+ const money=cents=>(cents/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
+ const accessPrice=()=>{try{return accessBinding?declaredSectionTariff(catalogue,{...accessBinding.pair,confirmed:true},context,sectionKey,now()):null}catch{return null}};
  const locate=make('button','📍 Repérer les gares',{type:'button',class:'ghost'}),locationNote=make('p','',{class:'note','aria-live':'polite'}),list=make('ol','',{class:'selected-gate-list'}),pair=make('button','Proposer ces gares',{type:'button',class:'ghost'}),geography=make('details','',{class:'explanation'}),inventoryLink=make('a','Inventaire des gares',{target:'_blank',rel:'noopener noreferrer'});
  geography.append(make('summary','ⓘ',{'aria-label':'Précision du repérage des gares'}),make('p','Repères de l’inventaire 2025 à moins de 30 m de la portion, classés dans le sens du tracé. La proximité et un nom concordant ne prouvent ni le passage ni le sens de circulation. Les limites de la portion ne sont pas forcément des gares. Une gare absente du repérage ne signifie pas absence de péage.'),inventoryLink);
  root.insertBefore(locate,root.children[1]);locate.after(locationNote,list,pair,geography);pair.hidden=true;geography.hidden=true;
  function showLocations(){
-  locate.disabled=busy||!section;pair.disabled=busy;list.replaceChildren();pair.hidden=!located?.pair;geography.hidden=!located;
+  const price=accessPrice();root.firstElementChild.textContent=price?'💰 '+money(price.cents)+' · estimation à confirmer':'💰 Estimer le péage';
+  locate.disabled=busy||!section;pair.disabled=busy;list.replaceChildren();pair.hidden=!located?.pair||Boolean(accessChoice&&!price);geography.hidden=!located;
   if(!located)return;
   locationNote.textContent=located.total?located.total+' repères proches · passage à confirmer.'+(located.total>40?' Les 40 premiers sont affichés.':''):'Aucune gare repérée. Choix manuel disponible ; péage non déduit.';
   for(const g of located.rows){const row=make('li');row.append(make('strong','P'+g.number+' · '+g.name),make('span',' · km '+(g.progress/1000).toLocaleString('fr-FR',{maximumFractionDigits:1})+' de la portion'));
@@ -797,7 +823,8 @@ function createSectionTariffControl({document,catalogue,inventory=null,onChange,
    else if(g.matches.length!==1)row.append(make('p',g.matches.length?'Plusieurs noms tarifaires concordants.':'Sans correspondance de nom dans les grilles.',{class:'note'}));
    list.append(row);
   }
-  if(located.pair)pair.textContent='Proposer '+located.rows[0].name+' → '+located.rows[1].name;
+  if(located.pair)pair.textContent='Proposer '+located.rows[0].name+' → '+located.rows[1].name+(price?' · '+money(price.cents):'');
+  if(accessChoice)locationNote.textContent=accessBinding?'Accès choisis rapprochés des gares · estimation à confirmer.':'Gares non rapprochées des accès choisis · prix inconnu.';
   inventoryLink.hidden=true;inventoryLink.removeAttribute('href');try{const u=new URL(located.source);if(u.protocol==='https:'&&!u.username&&!u.password){inventoryLink.href=u.href;inventoryLink.hidden=false}}catch{}
  }
  locate.addEventListener('click',()=>{if(busy||!section)return;try{located=locateSectionGates(section,inventory,catalogue);showLocations()}catch(e){located=null;showLocations();locationNote.textContent=e.message}onLocate()});
@@ -807,18 +834,18 @@ function createSectionTariffControl({document,catalogue,inventory=null,onChange,
  function render(){
   showLocations();network.disabled=busy;entry.disabled=busy||!network.value;exit.disabled=busy||entry.value==='';confirmed.disabled=busy;source.hidden=true;source.removeAttribute('href');assumptions.textContent='';
   if(!network.value){output.textContent='Facultatif · le prix peut rester inconnu.';confirmed.disabled=true;return}
-  try{const r=declaredSectionTariff(catalogue,{...value(),confirmed:true},context,sectionKey,now());output.textContent=(r.cents/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'})+' · gares déclarées';assumptions.textContent='Classe '+r.vehicleClass+' · trajet '+r.date.split('-').reverse().join('/')+' · tarif au '+r.effectiveFrom.split('-').reverse().join('/');source.href=r.source;source.hidden=false;}
+  try{assertAccessTariffChoice(section,accessChoice,inventory,catalogue,value());const r=declaredSectionTariff(catalogue,{...value(),confirmed:true},context,sectionKey,now());output.textContent=money(r.cents)+' · gares déclarées';assumptions.textContent='Classe '+r.vehicleClass+' · trajet '+r.date.split('-').reverse().join('/')+' · tarif au '+r.effectiveFrom.split('-').reverse().join('/');source.href=r.source;source.hidden=false;}
   catch(e){output.textContent=entry.value===''||exit.value===''?'Choisir les gares dans le sens publié.':e.message;confirmed.disabled=true;confirmed.checked=false}
  }
  const changed=()=>{confirmed.checked=false;render();onChange()};
  network.addEventListener('change',()=>{gates(true);changed()});entry.addEventListener('change',()=>{gates();changed()});exit.addEventListener('change',changed);confirmed.addEventListener('change',()=>{render();onChange()});gates(true);
- return {element:root,recall(memory){if(busy||!sectionKey)return false;const p=preparedTollPair(memory,catalogue);if(!p)return false;network.value=p.network;gates(true);entry.value=String(p.entry);gates();exit.value=String(p.exit);root.open=true;changed();return true},update(next){context=next.context;if(sectionKey!==next.sectionKey){located=null;locationNote.textContent=''}sectionKey=next.sectionKey;section=next.section;busy=next.busy;root.hidden=!sectionKey||!Object.keys(networks).length;const key=JSON.stringify([sectionKey,context?.date,context?.vehicleClass]);if(key!==binding){confirmed.checked=false;binding=key}render()},choice(){if(!network.value)return null;declaredSectionTariff(catalogue,value(),context,sectionKey,now());return value()},markers(){return located?.rows||[]},reset(){located=null;section=null;sectionKey=null;locationNote.textContent='';network.value='';confirmed.checked=false;gates(true);binding='';render()}};
+ return {element:root,recall(memory){if(busy||!sectionKey)return false;const p=preparedTollPair(memory,catalogue);if(!p)return false;try{assertAccessTariffChoice(section,accessChoice,inventory,catalogue,p)}catch(e){locationNote.textContent=e.message;return false}network.value=p.network;gates(true);entry.value=String(p.entry);gates();exit.value=String(p.exit);root.open=true;changed();return true},update(next){context=next.context;const changedSection=sectionKey!==next.sectionKey;if(changedSection){located=null;locationNote.textContent=''}sectionKey=next.sectionKey;section=next.section;accessChoice=next.accessChoice||null;accessBinding=accessTariffPair(section,accessChoice,inventory,catalogue);if(changedSection&&accessBinding)located=accessBinding.located;busy=next.busy;root.hidden=!sectionKey||!Object.keys(networks).length;const key=JSON.stringify([sectionKey,context?.date,context?.vehicleClass]);if(key!==binding){confirmed.checked=false;binding=key}render()},choice(){if(!network.value)return null;assertAccessTariffChoice(section,accessChoice,inventory,catalogue,value());declaredSectionTariff(catalogue,value(),context,sectionKey,now());return value()},markers(){return located?.rows||[]},reset(){located=null;section=null;sectionKey=null;accessChoice=null;accessBinding=null;locationNote.textContent='';network.value='';confirmed.checked=false;gates(true);binding='';render()}};
 }
 
 return {createSectionTariffControl};
 })();
 const module11=(()=>{
-const {createSelectedTollSession}=module7;
+const {createSelectedTollSession}=module8;
 const {preparedTollPair}=module2;
 const {createSectionTariffControl}=module10;
 // Mounted by the existing preparation screen; the host owns final trip adoption.
@@ -869,7 +896,7 @@ function createSelectedTollDialog({document,calculate,getContext,validateRoute,o
   recall.disabled=busy||state.accessDraft||!chosen||!preparedTollPair(memory,tariffs);
   compare.disabled=busy||!['1','2'].includes(vehicleClass.value);vehicleClass.disabled=busy;highway.disabled=busy;limit.disabled=busy;choices.hidden=!state.sections?.length;choices.replaceChildren(legend);
   for(const s of state.sections||[]){const label=make('label'),radio=make('input','',{type:'radio',name:'selected-toll-section',value:s.id});radio.checked=chosen===s.id;radio.disabled=busy;radio.addEventListener('change',()=>{session.cancel();chosen=s.id;accessSourceId=state.accessRootId||s.id;render(session.state())});label.append(radio,make('span','Portion '+s.number+' · '+(s.road||'Route non nommée')+' · '+fmt(s.distance,'km')));choices.append(label)}
-  tariffControl.update({context:state.context,sectionKey:state.accessDraft?null:state.sections?.find(s=>s.id===chosen)?.key||null,section:state.sections?.find(s=>s.id===chosen)||null,busy});
+  tariffControl.update({context:state.context,sectionKey:state.accessDraft?null:state.sections?.find(s=>s.id===chosen)?.key||null,section:state.sections?.find(s=>s.id===chosen)||null,accessChoice:state.accessDraft?null:state.accessChoice,busy});
   calculateButton.hidden=!chosen||proposal;calculateButton.disabled=busy||state.accessDraft;confirm.hidden=!proposal;confirm.disabled=busy||state.accessDraft;cancel.hidden=!busy;limits.hidden=!chosen;metrics.replaceChildren();
   renderAccess(state,busy);
   const messages={'access-draft':'Comparer les accès choisis.','comparing-access':'Vérification des accès…',idle:'',comparing:'Comparaison en cours…',choices:state.sections?.length?'Choisir une portion.':'Aucune portion avec une entrée et une sortie repérées.',calculating:'Vérification du parcours et des indications…',proposal:'Prêt à comparer.',confirmed:'Trajet choisi.',closed:'',error:state.error?.message||'Comparaison indisponible.'};status.textContent=messages[state.status]||'';
