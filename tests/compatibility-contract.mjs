@@ -1,5 +1,9 @@
 // A bounded contract, shared by collection and publication: removing a case is not a pass.
 export const compatibilityRoadCases = [
+  'selected journey: saved portion station autonomy interruptions and final arrival',
+  'selected journey: station after the paid portion resumes without repeating it',
+  'journey interruptions: reached station and arrival remain final OSRM',
+  'journey interruptions: reached station and arrival remain final IGN',
   'toll guidance: approach current portion and free remainder stay separate from maneuvers',
   'toll guidance: uncertain paused and stale positions never retain a live boundary distance',
   'toll guidance: recalculation removes passed landmarks and keeps only the paid suffix',

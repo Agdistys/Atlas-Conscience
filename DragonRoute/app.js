@@ -8444,7 +8444,7 @@ function selectedTollGuidanceRender(g){
  $('guidanceToll').dataset.phase=view.phase;
  $('guidanceTollTitle').textContent=view.phase==='before'?'🪙 Avant la portion':view.phase==='within'?'🪙 Portion payante':view.phase==='after'?'🛣️ Après la portion':'🪙 Portion choisie';
  const distance=view.distance===null?'':view.distance<=25?'à proximité':view.distance<1000?'dans '+Math.round(view.distance/10)*10+' m':'dans '+fmt(view.distance/1000,1)+' km';
- $('guidanceTollDistance').textContent=view.target?(view.target==='entry'?'Début ':'Fin ')+distance:view.phase==='after'?'Péages évités sur la suite':g.loading?'Actualisation…':g.paused?'Suivi en pause':'Position à confirmer';
+ $('guidanceTollDistance').textContent=view.target?(view.target==='entry'?'Début ':'Fin ')+distance:view.phase==='after'?'Péages évités sur la suite':g.state?.status==='arrived'?'Trajet terminé':g.state?.status==='stop'?'Arrêt à l’étape':g.loading?'Actualisation…':g.paused?'Suivi en pause':'Position à confirmer';
 }
 function guidanceStepsRender(g){
  const sections=g.tollSections,paid=sections?.paid;
@@ -8561,8 +8561,10 @@ async function guidanceWake(g){
  try{const lock=await navigator.wakeLock.request('screen');if(!guidanceCurrent(g)||g.paused||g.wakeEpoch!==epoch||!$('guidanceAwake').checked){await lock.release();return}g.wake=lock;$('guidanceScreenNote').textContent='Écran maintenu allumé pendant cette session.';lock.addEventListener('release',()=>{if(g.wake===lock){g.wake=null;$('guidanceScreenNote').textContent='Maintien de l’écran interrompu par l’appareil.'}})}catch{if(guidanceCurrent(g)&&!g.paused&&g.wakeEpoch===epoch&&$('guidanceAwake').checked)$('guidanceScreenNote').textContent='L’appareil n’a pas autorisé le maintien de l’écran.'}
 }
 function guidancePause(message='Guidage en pause. Reprendre à l’arrêt.'){
+ // Interrupting the application suspends resources, not an already reached stage.
+ const reached=guidance&&!guidance.invalid&&['stop','arrived'].includes(guidance.state?.status);
  const g=guidance;if(!g)return;g.rangeJob?.abort();g.rangeJob=null;guidanceRangeInvalidate(g,'Guidage interrompu.');g.paused=true;g.epoch++;g.controller?.abort();g.controller=null;g.loading=false;guidanceReleaseWatch(g);
- g.state={...(g.state||{}),status:'paused',next:null,remaining:null,message};guidanceRender(g);
+ g.state={...(g.state||{}),status:reached?g.state.status:'paused',next:null,remaining:null,message:reached?g.state.message:message};guidanceRender(g);
 }
 function guidanceMapDraw(g,fit=false){
  if(!g.model)return;const points=g.model.points.map(p=>[p[1],p[0]]);
@@ -8590,7 +8592,7 @@ function guidanceRender(g){
  $('guidanceSetup').hidden=!!g.model;
  $('guidanceStart').disabled=g.loading||g.invalid;$('guidanceStart').hidden=!g.paused||['arrived','stop'].includes(s?.status);
  $('guidanceStart').textContent=g.model?'▶ Reprendre':'▶ Démarrer';
- $('guidancePause').hidden=g.paused;$('guidanceContinue').hidden=s?.status!=='stop';
+ $('guidancePause').hidden=g.paused;$('guidanceContinue').hidden=s?.status!=='stop';$('guidanceContinue').disabled=g.loading||g.invalid;
  $('guidanceRecalculate').hidden=g.paused||!s||!(g.recalculateFailed||['offroute','recalculation-error'].includes(s.status));$('guidanceRecalculate').disabled=g.loading;
  $('guidanceFollow').hidden=!g.model;$('guidanceFollow').setAttribute('aria-pressed',String(g.follow));
  const next=!g.paused&&!g.loading&&s?.status==='active'?s.next:null;
@@ -8610,7 +8612,7 @@ function guidanceRender(g){
  else guidanceSilence(g);guidanceMapDraw(g);
 }
 function guidanceWatch(g){
- if(!guidanceCurrent(g)||!g.model||document.hidden)return;if(!navigator.geolocation){guidancePause('Géolocalisation indisponible sur cet appareil.');return}
+ if(!guidanceCurrent(g)||!g.model||document.hidden||['stop','arrived'].includes(g.state?.status))return;if(!navigator.geolocation){guidancePause('Géolocalisation indisponible sur cet appareil.');return}
  g.paused=false;g.state={leg:0,progress:0,...g.state,status:'waiting',last:null,next:null,nearSince:null,offSince:null,offCount:0,message:'Recherche de la position GPS…'};const epoch=++g.watchEpoch;
  try{const watch=navigator.geolocation.watchPosition(raw=>{
   if(!guidanceCurrent(g)||g.paused||g.watchEpoch!==epoch)return;g.lastRaw=raw;
@@ -8623,7 +8625,7 @@ function guidanceWatch(g){
  }catch{guidancePause('Le navigateur n’a pas pu démarrer le suivi GPS.');}
 }
 async function guidanceStart(){
- const g=guidance;if(!g||g.loading||!guidanceCurrent(g)||g.state?.status==='stop')return;
+ const g=guidance;if(!g||g.loading||!guidanceCurrent(g)||['stop','arrived'].includes(g.state?.status))return;
  if(g.fuel||g.rangeJob||$('guidanceRangeDialog').open)return;if(g.model){guidanceWatch(g);return}const controller=new AbortController(),epoch=++g.epoch;g.controller=controller;g.loading=true;g.auto=true;guidanceRender(g);
  try{const data=await guidanceFetch(g,g.nodes,g.owner.route,controller.signal);if(!guidanceCurrent(g)||g.epoch!==epoch)return;Object.assign(g,data);g.spoken=null;$('guidanceSettings').open=false;guidanceStepsRender(g);g.loading=false;guidanceMapDraw(g,true);guidanceWatch(g);}
  catch(e){if(guidance===g&&g.epoch===epoch){g.state={status:'error',message:e.message};g.paused=true;}}
@@ -8660,7 +8662,7 @@ function bindGuidance(){
  $('guidanceOpen').addEventListener('click',guidanceOpen);$('guidanceClose').addEventListener('click',guidanceClose);$('guidanceStop').addEventListener('click',guidanceClose);
  $('guidanceDialog').addEventListener('cancel',e=>{e.preventDefault();guidanceClose()});$('guidanceDialog').addEventListener('close',()=>{if(!$('guidanceDialog').open)guidanceClose()});
  $('guidanceStart').addEventListener('click',guidanceStart);$('guidancePause').addEventListener('click',()=>guidancePause());$('guidanceRecalculate').addEventListener('click',guidanceRecalculate);
- $('guidanceContinue').addEventListener('click',()=>{const g=guidance;if(!g||g.state?.status!=='stop')return;guidanceRangeInvalidate(g,'Reprise après une étape : quantité restante à réactualiser.');g.state=guidanceNextLeg(g.model,g.state);guidanceWatch(g)});
+ $('guidanceContinue').addEventListener('click',()=>{const g=guidance;if(!g||g.state?.status!=='stop'||!g.paused||g.loading||g.fuel||g.rangeJob||$('guidanceRangeDialog').open||document.hidden||!guidanceCurrent(g))return;guidanceRangeInvalidate(g,'Reprise après une étape : quantité restante à réactualiser.');g.state=guidanceNextLeg(g.model,g.state);guidanceWatch(g)});
  $('guidanceFollow').addEventListener('click',()=>{const g=guidance;if(g){g.follow=true;guidanceRender(g)}});
  $('guidanceVoice').addEventListener('change',()=>{guidanceSilence();if(guidance)guidance.spoken=null;});
  $('guidanceVoiceTest').addEventListener('click',guidanceTestVoice);
@@ -8777,7 +8779,7 @@ function guidanceRangeInvalidate(g,reason){if(g)g.range=guidanceRangeStale(g.ran
 function guidanceRangeRender(g){
  const r=g.range,alert=$('guidanceRangeAlert');
  const stale=r&&r.status!=='current',reserve=r&&r.status==='current'&&r.remaining<=r.reserve;
- alert.hidden=!g.model||!r||(!stale&&!reserve);
+ alert.hidden=!g.model||!r||g.state?.status==='arrived'||(!stale&&!reserve);
  alert.textContent=stale?'Autonomie à réactualiser.':reserve?'Réserve atteinte selon l’estimation.':'';
  $('guidanceRangeOpen').textContent=r&&r.status==='current'?'⛽ '+fmt(Math.max(0,r.remaining-r.reserve),0)+' km estimés':'⛽ Autonomie';
  $('guidanceRangeOpen').setAttribute('aria-label',r&&r.status==='current'?'Actualiser mon autonomie, portée estimée '+fmt(Math.max(0,r.remaining-r.reserve),0)+' kilomètres':'Actualiser mon autonomie');
