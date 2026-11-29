@@ -1,5 +1,12 @@
 // A bounded contract, shared by collection and publication: removing a case is not a pass.
 export const compatibilityRoadCases = [
+  'station resumption: quota reason survives position expiry without background calculations',
+  'station resumption: stale selected position offers explicit refresh without automatic requests',
+  'station resumption: GPS refusal retains dated read-only results without extending their life',
+  'station resumption: cancelled refresh ignores late GPS and keeps previous comparisons',
+  'station resumption: changing criteria removes old comparison controls without GPS calls',
+  'station resumption: preparation interruption focuses its visible reason after continuation',
+
   'free routing limits: preparation preserves daily wait and resumes only voluntarily',
   'free routing limits: preparation preserves minute wait and resumes only voluntarily',
   'free routing limits: guidance preserves daily wait and resumes only voluntarily',

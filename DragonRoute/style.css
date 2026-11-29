@@ -358,3 +358,6 @@ html[data-map-theme=night] .leaflet-control-attribution{background:#18181de8!imp
 .guidance-paid-badge{display:inline-block;font-size:.8em;border:1px solid var(--gold);border-radius:4px;padding:1px 5px;margin-left:4px}
 .guidance-toll-landmark{background:#18181d;color:#fff;border:1px solid #fff;font-weight:750}
 .guidance-toll-landmark.leaflet-tooltip-left:before{border-left-color:#18181d}.guidance-toll-landmark.leaflet-tooltip-right:before{border-right-color:#18181d}
+
+/* Dated comparisons remain readable without an adoption control. */
+.guidance-fuel-previous-card{border-top:1px solid var(--line);padding-block:12px;overflow-wrap:anywhere}#guidanceFuelPrevious{margin-block:16px}#guidanceFuelPrevious summary{color:var(--gold)}#fuelStatus:focus,#guidanceFuelStatus:focus{outline:2px solid var(--gold);outline-offset:4px}
