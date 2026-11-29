@@ -1,5 +1,12 @@
 // A bounded contract, shared by collection and publication: removing a case is not a pass.
 export const compatibilityRoadCases = [
+  "selected toll cost: full-route budget and time difference update locally then follow adoption",
+  "selected toll cost: closing discards fuel edits and preserves the profile and current budget",
+  "selected toll cost: missing toll and invalid fuel never yield a complete comparison",
+  "selected toll cost: host budget changes cannot silently replace the displayed assumptions",
+  "selected toll cost: changed gates remove the old total and changing fuel never routes again",
+  "selected toll cost: enlarged text keeps comparison readable and cap unavailable before routing",
+
   "selected toll access price: matching accesses suggest the class price without adopting or confirming it",
   "selected toll access price: a different manual pair cannot replace the chosen accesses",
   "selected toll access price: strict ceilings stay unsupported and the estimate can be omitted",
