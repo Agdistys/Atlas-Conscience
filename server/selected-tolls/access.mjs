@@ -75,3 +75,11 @@ export function buildAccessReference(root,parent,choice,{before=null,middle,afte
  need(length(paid.slice(0,first.i+1))<=3000&&length(paid.slice(last.i+1))<=3000&&length(paid)+100<length(parent.coordinates),'La portion ne peut pas être raccourcie avec ces accès.');
  return {reference,section:{...selected,key:selectionKey(reference,selected.id),coordinates:paid},accessChoice:{entryId:choice.entry?.id||'',exitId:choice.exit?.id||'',entryLabel:choice.entry?.label||'Début initial',exitLabel:choice.exit?.label||'Fin initiale',source:copy(choice.source),referenceDate:choice.referenceDate,coverage:'ROUTED_ENDPOINTS_NOT_PHYSICAL_VALIDATION'}};
 }
+
+/** Group overlapping screen targets without changing source access positions. */
+export function groupAccessMarkers(rows,spacing=44){
+ if(!Array.isArray(rows)||rows.length>40||!Number.isFinite(spacing)||spacing<24||rows.some(r=>!Number.isFinite(r.x)||!Number.isFinite(r.y)))throw Error('Repères de carte invalides.');
+ const groups=rows.map(r=>({rows:[r],x:r.x,y:r.y}));
+ let merged=true;while(merged){merged=false;for(let i=0;i<groups.length&&!merged;i++)for(let j=i+1;j<groups.length;j++)if(Math.hypot(groups[i].x-groups[j].x,groups[i].y-groups[j].y)<spacing){const a=groups[i],b=groups[j],n=a.rows.length+b.rows.length;groups[i]={rows:[...a.rows,...b.rows],x:(a.x*a.rows.length+b.x*b.rows.length)/n,y:(a.y*a.rows.length+b.y*b.rows.length)/n};groups.splice(j,1);merged=true;break}}
+ const order=new Map(rows.map((r,i)=>[r,i]));for(const g of groups)g.rows.sort((a,b)=>order.get(a)-order.get(b));return groups;
+}

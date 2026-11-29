@@ -8,6 +8,8 @@ Ouvrir « Choisir les accès » affiche les échangeurs candidats sur la carte d
 
 Sélectionner un repère ouvre deux actions : « Entrer ici » et « Sortir ici ». Une action renseigne le menu correspondant et lui rend le focus. Le repère choisi change d’apparence. Le clic ne lance aucun calcul, ne remplace pas le trajet courant et ne modifie aucune donnée enregistrée. Le volet peut être replié pour masquer ces repères ; les menus restent une autre manière de choisir.
 
+Lorsque plusieurs accès se superposent à l’échelle affichée, un repère commun indique leur nombre. Son infobulle conserve chaque accès et ses actions séparément ; le regroupement est recalculé lors du zoom. Le schéma de secours applique aussi ce regroupement. Les positions d’origine et les identités restent inchangées.
+
 Les repères A d’accès, les repères P de rapprochement tarifaire et les limites de la portion ont des fonctions distinctes. Les noms de l’inventaire sont affichés comme texte, sans interprétation de contenu HTML. Un inventaire absent, ambigu ou sans candidat ne produit pas d’accès inventé.
 
 ## 🧭 Ordre de circulation et choix incompatibles

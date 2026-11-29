@@ -1,5 +1,6 @@
 // A bounded contract, shared by collection and publication: removing a case is not a pass.
 export const compatibilityRoadCases = [
+  "access map: nearby targets remain individually selectable in a cluster on map and schematic",
   "access map: choose entry and exit on markers without routing or adopting",
   "access map: opposite or repeated choices are disabled in menus and popups",
   "access map: keyboard marker choice and enlarged text preserve controls and cancellation",
