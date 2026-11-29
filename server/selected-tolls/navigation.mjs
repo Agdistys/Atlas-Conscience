@@ -108,3 +108,25 @@ export function confirmRecalculation(proposal,selection,progress,revision,{now=D
 }
 
 export function bindRecalculation(proposal,newRevision){const receipt=issued.get(proposal);need(receipt?.used&&!receipt.bound&&typeof newRevision==='string'&&newRevision&&newRevision.length<=256&&newRevision!==proposal.revision,'Nouvelle révision requise après adoption.');receipt.bound=true;return freeze({binding:proposal.binding,revision:newRevision,phase:proposal.phase,minimumEdge:proposal.minimumEdge,at:null,progress:0})}
+
+// Display landmarks describe calculated toll attributes, never a toll booth or a new maneuver.
+export function selectedGuidanceSections(selection,route,phase='before'){
+ const original=selected(selection),b=bounds(route);need(['before','within','after'].includes(phase),'Phase de guidage inconnue.');
+ const total=b.distances.at(-1),ranges=[];
+ if(b.first<0){need(phase==='after','Portion absente avant son passage.');return freeze({binding:selection.sectionKey,total,entry:null,exit:null,paid:null,ranges:[{kind:'free',from:0,to:total}]})}
+ const coordinates=b.coords.slice(b.first,b.last+2),offset=suffixEdge(original.coordinates,coordinates),fullStart=offset===0&&same(coordinates[0],original.coordinates[0]);
+ need(phase!=='before'||fullStart,'Début de portion perdu avant son passage.');
+ const from=b.distances[b.first],to=b.distances[b.last+1];
+ if(from>.05)ranges.push({kind:'free',from:0,to:from});ranges.push({kind:'paid',from,to});if(total-to>.05)ranges.push({kind:'free',from:to,to:total});
+ return freeze({binding:selection.sectionKey,total,entry:fullStart?{point:copy(coordinates[0]),at:from}:null,exit:{point:copy(coordinates.at(-1)),at:to},paid:{coordinates:copy(coordinates),from,to},ranges});
+}
+export function selectedGuidanceIndicator(sections,progress,state,{revision,paused=false,loading=false,invalid=false,now=Date.now()}={}){
+ const waiting={phase:'waiting',target:null,distance:null};
+ if(!sections||paused||loading||invalid||state?.ignored||state?.status!=='active'||!progress||progress.binding!==sections.binding||progress.revision!==revision)return waiting;
+ const fix=state.last;
+ if(!finite(now)||!fix||!finite(fix.at)||fix.at>now||now-fix.at>15000||!finite(fix.accuracy)||fix.accuracy<0||fix.accuracy>50||progress.at!==fix.at||!finite(state.progress)||!finite(progress.progress)||Math.abs(state.progress-progress.progress)>2||state.progress<0||state.progress>sections.total+1)return waiting;
+ if(progress.phase==='after')return {phase:'after',target:null,distance:null};
+ const target=progress.phase==='before'?'entry':progress.phase==='within'?'exit':null,landmark=target&&sections[target];
+ if(!landmark)return waiting;
+ return {phase:progress.phase,target,distance:Math.max(0,landmark.at-state.progress)};
+}

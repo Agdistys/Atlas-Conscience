@@ -1,5 +1,11 @@
 // A bounded contract, shared by collection and publication: removing a case is not a pass.
 export const compatibilityRoadCases = [
+  'toll guidance: approach current portion and free remainder stay separate from maneuvers',
+  'toll guidance: uncertain paused and stale positions never retain a live boundary distance',
+  'toll guidance: recalculation removes passed landmarks and keeps only the paid suffix',
+  'toll guidance: schematic and textual stages remain accessible with enlarged text',
+  'toll guidance: a new station rebases the context while quota failures preserve the route',
+
   "access map: nearby targets remain individually selectable in a cluster on map and schematic",
   "access map: choose entry and exit on markers without routing or adopting",
   "access map: opposite or repeated choices are disabled in menus and popups",
