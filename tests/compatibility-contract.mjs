@@ -1,5 +1,11 @@
 // A bounded contract, shared by collection and publication: removing a case is not a pass.
 export const compatibilityRoadCases = [
+  "access map: choose entry and exit on markers without routing or adopting",
+  "access map: opposite or repeated choices are disabled in menus and popups",
+  "access map: keyboard marker choice and enlarged text preserve controls and cancellation",
+  "access map: the schematic remains selectable when Leaflet is unavailable",
+  "access map: changing a mapped access removes the previous price and proposal",
+
   "selected toll cost: full-route budget and time difference update locally then follow adoption",
   "selected toll cost: closing discards fuel edits and preserves the profile and current budget",
   "selected toll cost: missing toll and invalid fuel never yield a complete comparison",

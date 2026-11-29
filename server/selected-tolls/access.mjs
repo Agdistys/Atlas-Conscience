@@ -10,7 +10,7 @@ function project(points,route,radius){
  for(const p of points){const kx=111320*Math.cos(p[1]*Math.PI/180),ky=110574;if(kx<1000)continue;
   for(const e of route.edges){const {a,b}=e;if(p[0]<Math.min(a[0],b[0])-radius/kx||p[0]>Math.max(a[0],b[0])+radius/kx||p[1]<Math.min(a[1],b[1])-radius/ky||p[1]>Math.max(a[1],b[1])+radius/ky)continue;
    const vx=(b[0]-a[0])*kx,vy=(b[1]-a[1])*ky,wx=(p[0]-a[0])*kx,wy=(p[1]-a[1])*ky,den=vx*vx+vy*vy,t=den?Math.max(0,Math.min(1,(wx*vx+wy*vy)/den)):0,distance=Math.hypot(wx-t*vx,wy-t*vy);
-   if(distance<=radius)hits.push({distance,progress:e.start+t*e.size});
+   if(distance<=radius)hits.push({distance,progress:e.start+t*e.size,point:p});
   }
  }
  if(!hits.length)return null;const best=hits.reduce((a,b)=>a.distance<=b.distance?a:b),near=hits.filter(h=>h.distance<=best.distance+20);
@@ -33,16 +33,20 @@ export function accessCandidates(section,baseline,inventory){
   const onFree=project(points,free,3000);if(!onFree||onFree.ambiguous)continue;
   let best=null,progress=0;for(let i=0;i<baseline.coordinates.length;i++){if(i)progress+=meters(baseline.coordinates[i-1],baseline.coordinates[i]);const p=baseline.coordinates[i],distance=Math.min(...points.map(g=>meters(p,g)));if(!best||distance<best.distance)best={point:copy(p),distance,progress,index:i}}
   if(best.distance>3000||best.index===0||best.index===baseline.coordinates.length-1)continue;
-  rows.push({id:gate.id,label:gate.name,road:gate.road,points,progress:onPaid.progress,anchor:best.point,anchorProgress:best.progress,anchorDistance:best.distance});
+  rows.push({id:gate.id,label:gate.name,road:gate.road,points,mapPoint:copy(onPaid.point),progress:onPaid.progress,anchor:best.point,anchorProgress:best.progress,anchorDistance:best.distance});
  }
  rows.sort((a,b)=>a.progress-b.progress||a.id.localeCompare(b.id));
  return {sectionKey:section.key,source:copy(inventory.source),referenceDate:inventory.referenceDate,rows:rows.slice(0,40),total:rows.length,coverage:'INTERCHANGE_CANDIDATES_NOT_PHYSICAL_VALIDATION'};
+}
+export function accessPairOrdered(entry,exit){
+ if(!entry||!exit)return true;
+ return entry.id!==exit.id&&[entry.progress,exit.progress,entry.anchorProgress,exit.anchorProgress].every(Number.isFinite)&&entry.progress+150<exit.progress&&entry.anchorProgress+150<exit.anchorProgress;
 }
 export function resolveAccessChoice(section,baseline,candidates,entryId,exitId){
  need(candidates?.sectionKey===section.key&&typeof entryId==='string'&&typeof exitId==='string','Choix d’accès invalide.');
  const get=id=>id===''?null:candidates.rows.find(g=>g.id===id),entry=get(entryId),exit=get(exitId);
  need((entryId===''||entry)&&(exitId===''||exit)&&(entry||exit),'Choisir au moins un accès intermédiaire.');
- need(!entry||!exit||entry.id!==exit.id&&entry.progress+150<exit.progress&&entry.anchorProgress+150<exit.anchorProgress,'Choisir deux accès distincts dans le sens du trajet.');
+ need(accessPairOrdered(entry,exit),'Choisir deux accès distincts dans le sens du trajet.');
  return {entry:entry?copy(entry):null,exit:exit?copy(exit):null,entryAnchor:copy(entry?.anchor||baseline.coordinates[0]),exitAnchor:copy(exit?.anchor||baseline.coordinates.at(-1)),parentKey:section.key,source:copy(candidates.source),referenceDate:candidates.referenceDate};
 }
 function free(part,avoid){need(!part.tolls.some(Boolean)&&!part.categories.some(v=>v&2),'Un péage subsiste sur un accès.');for(const [name,flag]of [['highways',1],['ferries',8]])if(avoid.includes(name))need(!part.categories.some(v=>v&flag),'Un évitement a changé sur un accès.');}
