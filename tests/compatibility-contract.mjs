@@ -1,5 +1,12 @@
 // A bounded contract, shared by collection and publication: removing a case is not a pass.
 export const compatibilityRoadCases = [
+  'selected toll station recovery: preparation skips restricted access only on explicit continuation',
+  'selected toll station recovery: preparation skips snapped access only on explicit continuation',
+  'selected toll station recovery: guidance can continue after restricted candidate without adopting it',
+  'selected toll station recovery: guidance can continue after snapped candidate without adopting it',
+  'selected toll station recovery: quota service keeps candidate pending without automatic retry',
+  'selected toll station recovery: unavailable service keeps candidate pending without automatic retry',
+
   'selected journey: saved portion station autonomy interruptions and final arrival',
   'selected journey: station after the paid portion resumes without repeating it',
   'journey interruptions: reached station and arrival remain final OSRM',

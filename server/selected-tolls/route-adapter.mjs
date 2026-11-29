@@ -7,6 +7,10 @@ const same=(a,b)=>a?.length===2&&b?.length===2&&a.every((n,i)=>Math.abs(n-b[i])<
 const check=signal=>{if(signal?.aborted)fail('CANCELLED','Calcul annulé.')};
 const freeze=o=>{if(o&&typeof o==='object'){for(const v of Object.values(o))freeze(v);Object.freeze(o)}return o};
 export function meters(a,b){const rad=Math.PI/180,x=Math.sin((b[1]-a[1])*rad/2)**2+Math.cos(a[1]*rad)*Math.cos(b[1]*rad)*Math.sin((b[0]-a[0])*rad/2)**2;return 12742000*Math.asin(Math.min(1,Math.sqrt(x)))}
+export function requireStationAccess(actual,requested){
+ const distance=meters(actual,requested);
+ if(!finite(distance)||distance>20)throw Object.assign(Error('Accès routier à la station trop éloigné : cette candidate ne peut pas être comparée.'),{code:'STATION_ACCESS_UNVERIFIED',noRoute:true});
+}
 export function detailedRoute(data,receivedAt){
  const route=normalizeOrs(data,receivedAt),raw=data.features[0].properties.segments[0].steps,n=route.coordinates.length-1;
  require(Array.isArray(raw)&&raw.length>=2&&raw.length<=3000,'Manœuvres absentes ou trop nombreuses.');let cursor=0;
@@ -110,7 +114,7 @@ export async function withOutsideStop(input,stop,{calculate,avoid=['tollways'],a
  require(!same(stop.point,start)&&!same(stop.point,end),'L’arrêt doit être distinct des limites de la portion.');
  const request=async(a,b)=>{check(signal);const r=validatePart(await calculate({coordinates:[copy(a),copy(b)],avoid:[...avoid],vehicle:{type:'car'},alternatives:false},{signal,purpose:'station-access'}));check(signal);outside(r);return r};
  const first=await request(start,stop.point),actual=first.coordinates.at(-1);
- require(same(first.coordinates[0],start)&&meters(actual,stop.point)<=20,'Accès routier à la station trop éloigné.');
+ require(same(first.coordinates[0],start),'Départ du trajet vers la station non raccordé.');requireStationAccess(actual,stop.point);
  require(!same(actual,start)&&!same(actual,end),'Arrêt rattaché à une limite du trajet.');
  const second=await request(actual,end);require(same(second.coordinates[0],actual)&&same(second.coordinates.at(-1),end),'Raccordement de l’arrêt non exact.');
  parts.splice(index,1,first,second);

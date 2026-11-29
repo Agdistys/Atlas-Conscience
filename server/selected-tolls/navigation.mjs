@@ -1,5 +1,5 @@
 // The exception has a lifecycle: upcoming, currently traversed, then permanently passed.
-import {detailedRoute,joinInstructions,meters} from './route-adapter.mjs';
+import {detailedRoute,joinInstructions,meters,requireStationAccess} from './route-adapter.mjs';
 const copy=v=>structuredClone(v),finite=n=>typeof n==='number'&&Number.isFinite(n),point=p=>Array.isArray(p)&&p.length===2&&p.every(finite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=90;
 const same=(a,b)=>point(a)&&point(b)&&a.every((n,i)=>Math.abs(n-b[i])<=1e-7);
 const fail=(code,message)=>{throw Object.assign(new Error(message),{code})};
@@ -78,7 +78,8 @@ export async function recalculateSelected({selection,progress,position,destinati
  const request=async(target,kind,realStop=false)=>{
   check(signal);need(!same(current,target),'Étape restante dégénérée.');const from=copy(current),constraints=kind==='free'?avoid:avoid.filter(x=>x!=='tollways'&&!(allowHighway&&x==='highways'));
   const response=await calculate({coordinates:[from,copy(target)],avoid:[...constraints],vehicle:{type:'car'},alternatives:false},{signal,purpose:'remaining-'+kind});check(signal);const r=validateDetails(response);fresh(r);need(r.graphDate===paid.graphDate,'Le réseau a changé : nouvelle comparaison nécessaire.');
-  need(first?meters(r.coordinates[0],from)<=20:same(r.coordinates[0],from),'Départ du recalcul non raccordé.');need(realStop?meters(r.coordinates.at(-1),target)<=20:same(r.coordinates.at(-1),target),'Arrivée du recalcul non raccordée.');
+  need(first?meters(r.coordinates[0],from)<=20:same(r.coordinates[0],from),'Départ du recalcul non raccordé.');
+  if(realStop)requireStationAccess(r.coordinates.at(-1),target);else need(same(r.coordinates.at(-1),target),'Arrivée du recalcul non raccordée.');
   for(const [name,flag] of [['highways',1],['ferries',8]])if(avoid.includes(name)&&r.categories.some((v,i)=>(v&flag)&&!(name==='highways'&&allowHighway&&kind!=='free'&&r.tolls[i]===1)))fail('EXCLUSION_LOST','Un évitement a changé pendant le recalcul.');
   if(kind==='free'){if(r.tolls.some(Boolean)||r.categories.some(v=>v&2))fail('TOLL_OUTSIDE','Un péage apparaît hors de la portion autorisée.')}
   else{

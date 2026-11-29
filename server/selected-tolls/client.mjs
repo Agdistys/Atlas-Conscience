@@ -24,7 +24,7 @@ export function createRelayCalculator({fetchImpl=fetch,now=Date.now,timeoutMs=25
    const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(dataBytes));
    if(!response.ok){const code=typeof data?.error?.code==='string'?data.error.code:'ROUTING_UNAVAILABLE';
     if(response.status===429){const raw=response.headers.get('Retry-After'),seconds=raw&&/^\d+$/.test(raw)?Math.min(86400,Math.max(1,Number(raw))):code==='DAILY_LIMIT'?Math.ceil((Date.parse(new Date(now()).toISOString().slice(0,10)+'T00:00:00Z')+86400000-now())/1000):60;notBefore=now()+seconds*1000}
-    throw Object.assign(Error(messages[code]||'Calcul indisponible. Réessayer volontairement plus tard.'),{code,retryAt:notBefore||null});
+    throw Object.assign(Error(messages[code]||'Calcul indisponible. Réessayer volontairement plus tard.'),{code,retryAt:notBefore||null,...(response.status===422&&code==='ROAD_ACCESS_RESTRICTED'?{noRoute:true}:{})});
    }
    if(signal?.aborted||controller.signal.aborted)throw Object.assign(Error('Calcul annulé.'),{code:'CANCELLED'});
    // Freshness is the local receipt time, not a provider timestamp or fixture field.
