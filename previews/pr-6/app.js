@@ -845,11 +845,43 @@ function createSectionTariffControl({document,catalogue,inventory=null,onChange,
 return {createSectionTariffControl};
 })();
 const module11=(()=>{
+// Advisory comparison only. This never supplies a quote or authorizes a price cap.
+function comparisonFuel(raw={}) {
+ const read=(value,min,max,label)=>{
+  if(value===null||value===undefined||typeof value==='string'&&!value.trim())return null;
+  if(!['number','string'].includes(typeof value)||typeof value==='string'&&!/^\d+(?:[.,]\d+)?$/.test(value.trim()))throw Error(label+' à vérifier.');
+  const n=typeof value==='string'?Number(value.trim().replace(',','.')):value;
+  if(!Number.isFinite(n)||n<min||n>max)throw Error(label+' à vérifier.');return n;
+ };
+ return {consumption:read(raw.consumption,1,100,'Consommation (1 à 100 L/100 km)'),price:read(raw.price,.001,10,'Prix du carburant (0,001 à 10 €/L)')};
+}
+
+function compareSelectedTollCosts({baseline,proposal,fuel={}}) {
+ const measures=r=>{if(!r||!['distance','duration'].every(k=>typeof r[k]==='number'&&Number.isFinite(r[k])&&r[k]>0))throw Error('Mesures du parcours incomplètes.');return r;};
+ measures(baseline);measures(proposal?.route);const inputs=comparisonFuel(fuel);
+ // Only a session-validated proposal may enter here. Keep its coverage unchanged.
+ const amount=proposal.price||proposal.estimate;
+ if(amount&&(!Number.isSafeInteger(amount.cents)||amount.cents<0||amount.currency!=='EUR'))throw Error('Montant de péage invalide.');
+ if(!proposal.price&&proposal.estimate&&proposal.estimate.coverage!=='DECLARED_NOT_ROUTE_VERIFIED')throw Error('Couverture tarifaire inconnue.');
+ const completeFuel=inputs.consumption!==null&&inputs.price!==null;
+ const row=(route,tollCents)=>{
+  const liters=inputs.consumption===null?null:route.distance/1000*inputs.consumption/100;
+  const fuelEuro=completeFuel?liters*inputs.price:null;
+  return {distance:route.distance,duration:route.duration,liters,fuelEuro,tollCents,totalEuro:fuelEuro===null||tollCents===null?null:fuelEuro+tollCents/100};
+ };
+ const free=row(baseline,0),selected=row(proposal.route,amount?.cents??null);
+ return {fuel:inputs,free,selected,coverage:proposal.price?'QUOTED':proposal.estimate?'DECLARED_NOT_ROUTE_VERIFIED':'INCOMPLETE',delta:{distance:selected.distance-free.distance,seconds:selected.duration-free.duration,totalEuro:free.totalEuro===null||selected.totalEuro===null?null:selected.totalEuro-free.totalEuro}};
+}
+
+return {comparisonFuel,compareSelectedTollCosts};
+})();
+const module12=(()=>{
 const {createSelectedTollSession}=module8;
 const {preparedTollPair}=module2;
 const {createSectionTariffControl}=module10;
+const {comparisonFuel,compareSelectedTollCosts}=module11;
 // Mounted by the existing preparation screen; the host owns final trip adoption.
-function createSelectedTollDialog({document,calculate,getContext,validateRoute,onAdopt,effects='',mapView=null,tariffs=null,inventory=null,memory=null,now=Date.now}){
+function createSelectedTollDialog({document,calculate,getContext,validateRoute,onAdopt,effects='',mapView=null,tariffs=null,inventory=null,memory=null,getFuelBasis=()=>({}),now=Date.now}){
  if(!document?.createElement||typeof onAdopt!=='function')throw Error('Écran de comparaison non configuré.');
  const dialog=document.createElement('dialog');dialog.className='selected-toll-dialog';dialog.setAttribute('aria-label','Choisir une portion payante');
  const make=(tag,text,attrs={})=>{const e=document.createElement(tag);if(text)e.textContent=text;for(const [k,v]of Object.entries(attrs))e.setAttribute(k,v);return e};
@@ -859,9 +891,12 @@ function createSelectedTollDialog({document,calculate,getContext,validateRoute,o
  const classLabel=make('label','Classe de péage '),vehicleClass=make('select','',{'aria-label':'Classe de péage'});for(const [value,label]of [['','À préciser'],['1','Classe 1'],['2','Classe 2']])vehicleClass.append(make('option',label,{value}));classLabel.append(vehicleClass);info.append(make('p','Classe déclarée pour le tarif. Elle ne qualifie pas un gabarit, une caravane ou un poids lourd.'));
  const highwayLabel=make('label','',{class:'check-label'}),highway=make('input','',{type:'checkbox'});highwayLabel.append(highway,make('span','Autoroute autorisée sur cette portion seulement'));
  const compare=make('button','Comparer les parcours',{type:'button',class:'ghost'}),status=make('p','',{role:'status',class:'note'}),choices=make('fieldset','',{class:'stop-modes'}),legend=make('legend','Portions repérées');choices.append(legend);
- const plot=make('div','',{class:'selected-toll-map'}),metrics=make('div','',{class:'selected-toll-metrics'}),limits=make('details','',{class:'explanation'}),limitLabel=make('label','Plafond péage (€) '),limit=make('input','',{type:'number',min:'0',max:'1000',step:'.01','aria-label':'Plafond péage en euros'});limitLabel.append(limit);limits.append(make('summary','💰 Limite de prix'),limitLabel,make('p','Vide : aucun plafond. Un plafond impose un tarif vérifié pour la portion ; un prix inconnu ne vaut pas zéro.',{class:'note'}));
+ const plot=make('div','',{class:'selected-toll-map'}),metrics=make('div','',{class:'selected-toll-metrics'}),limits=make('details','',{class:'explanation'}),limitLabel=make('label','Plafond péage (€) '),limit=make('input','',{type:'number',min:'0',max:'1000',step:'.01','aria-label':'Plafond péage en euros'});limitLabel.append(limit);limits.append(make('summary','💰 Limite de prix · indisponible'),make('p','Plafond indisponible : le prix du passage n’est pas vérifié.',{class:'note'}),limitLabel,make('p','Une estimation déclarée permet de comparer, mais ne garantit pas une dépense maximale.',{class:'note'}));limit.disabled=true;
  const calculateButton=make('button','Calculer cette portion',{type:'button',class:'primary'}),confirm=make('button','Choisir ce trajet',{type:'button',class:'primary'}),cancel=make('button','Annuler le calcul',{type:'button',class:'ghost'}),actions=make('div','',{class:'dialog-actions'});actions.append(calculateButton,confirm,cancel);
  dialog.append(head,info,classLabel,highwayLabel,compare,status,choices,plot,metrics,limits,actions);document.body.append(dialog);
+ const fuelBox=make('details','',{class:'selected-toll-fuel explanation'}),fuelSummary=make('summary','⛽ Carburant'),fuelConsumption=make('input','',{type:'number',min:'1',max:'100',step:'any','aria-label':'Consommation pour la comparaison'}),fuelPrice=make('input','',{type:'number',min:'.001',max:'10',step:'any','aria-label':'Prix du carburant pour la comparaison'}),fuelNote=make('p','',{class:'note'});
+ fuelBox.append(fuelSummary);for(const [text,input]of [['Consommation (L/100 km) ',fuelConsumption],['Prix de référence (€/L) ',fuelPrice]]){const label=make('label',text);label.append(input);fuelBox.append(label)}const fuelHelp=make('details','',{class:'explanation'});fuelHelp.append(make('summary','ⓘ',{'aria-label':'Informations sur le budget comparé'}),make('p','Carburant = km × L/100 km ÷ 100 × €/L, sur les deux parcours complets. Durées hors trafic et pauses ; différences arrondies à l’affichage. Les valeurs sont reprises dans le budget seulement avec « Choisir ce trajet ». Le profil et les adresses restent inchangés.',{class:'note'}));fuelBox.append(fuelNote,fuelHelp);dialog.insertBefore(fuelBox,metrics);metrics.setAttribute('aria-live','polite');
+
  const memoryInfo=make('details','',{class:'selected-toll-memory'}),recall=make('button','Reprendre les gares mémorisées',{type:'button',class:'ghost'});
  if(memory){const t=memory.tariff;memoryInfo.append(make('summary','🗂️ Ancienne portion · à rechoisir'),make('p','Classe '+memory.vehicleClass+' · trajet du '+memory.date+'. Choisir une portion dans le nouveau calcul. Aucun ancien tracé ni accord restauré.'));
  if(t){memoryInfo.append(make('p',t.entryLabel+' → '+t.exitLabel+' · '+(t.cents/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'})+' · souvenir de gares déclarées, tarif au '+t.effectiveFrom),recall);if(!preparedTollPair(memory,tariffs))memoryInfo.append(make('p','Gares sans correspondance unique actuelle : choisir manuellement.'));}
@@ -869,8 +904,8 @@ function createSelectedTollDialog({document,calculate,getContext,validateRoute,o
 
  const accessBox=make('details','',{class:'selected-toll-access'}),accessEntry=make('select','',{'aria-label':'Entrée de la portion raccourcie'}),accessExit=make('select','',{'aria-label':'Sortie de la portion raccourcie'}),accessCompare=make('button','Comparer ces accès',{type:'button',class:'ghost'}),accessReset=make('button','Revenir à la portion entière',{type:'button',class:'ghost'}),accessNote=make('p','',{class:'note'});
  accessBox.append(make('summary','✂️ Choisir les accès'));for(const [text,select]of [['Entrer près de ',accessEntry],['Sortir près de ',accessExit]]){const label=make('label',text);label.append(select);accessBox.append(label)}accessBox.append(accessCompare,accessReset,accessNote);const accessHelp=make('details','',{class:'explanation'});accessHelp.append(make('summary','ⓘ',{'aria-label':'Informations sur les accès intermédiaires'}),make('p','Échangeurs candidats issus de l’inventaire public. Les approches sont calculées sans péage. La proposition doit suivre une portion plus courte de la même route ; une entrée inaccessible ou différente est refusée. Le contrôle du réseau ne garantit pas l’accès physique. Le prix et les gares tarifaires restent à confirmer.'));accessBox.append(accessHelp);dialog.insertBefore(accessBox,plot);
- const style=make('style');style.textContent='.selected-toll-dialog{width:min(42rem,calc(100vw - 2rem));box-sizing:border-box;max-height:calc(100dvh - 2rem);overflow:auto}.selected-toll-dialog [hidden]{display:none!important}.selected-toll-dialog .dialog-heading{display:flex;justify-content:space-between;align-items:center;gap:1rem}.selected-toll-dialog h2{font-size:1.3rem}.selected-toll-dialog fieldset label{display:flex;align-items:center;gap:.5rem;padding:.7rem}.selected-toll-dialog input[type=radio],.selected-toll-dialog input[type=checkbox]{width:auto;min-height:1rem}.selected-toll-dialog table{width:100%;border-collapse:collapse}.selected-toll-dialog th,.selected-toll-dialog td{text-align:left;padding:.45rem;border-bottom:1px solid #555}.selected-toll-dialog caption{font-weight:700;text-align:left;margin:.5rem 0}.selected-toll-map{isolation:isolate}.selected-toll-map > svg{width:100%;height:auto;display:block;background:#121820;border-radius:.5rem}.selected-toll-dialog .dialog-actions{display:flex;flex-wrap:wrap;gap:.5rem}.selected-toll-dialog .dialog-actions button{flex:1;min-height:44px}.selected-toll-price{font-weight:700;color:#e9ba66}.selected-toll-dialog .explanation{margin:.6rem 0}.selected-toll-dialog .note{overflow-wrap:anywhere}.selected-toll-tariff label:not(.check-label){display:block;margin:.6rem 0}.selected-toll-access label{display:block;margin:.6rem 0}.selected-toll-access button{margin:.3rem 0;min-height:44px}.selected-toll-access select,.selected-toll-tariff select{width:100%;min-width:0;max-width:100%}.selected-gate-list{padding-left:1.5rem}.selected-gate-list li{margin:.5rem 0;overflow-wrap:anywhere}.selected-toll-tariff .check-label{display:flex;gap:.5rem;align-items:center}';document.head.append(style);
- let session=null,trigger=null,chosen=null,lastState={status:'idle'},destroyed=false,operation=0,mapCleanup=null,accessSourceId=null,accessBinding='';
+ const style=make('style');style.textContent='.selected-toll-dialog{width:min(42rem,calc(100vw - 2rem));box-sizing:border-box;max-height:calc(100dvh - 2rem);overflow:auto}.selected-toll-dialog [hidden]{display:none!important}.selected-toll-dialog .dialog-heading{display:flex;justify-content:space-between;align-items:center;gap:1rem}.selected-toll-dialog h2{font-size:1.3rem}.selected-toll-dialog fieldset label{display:flex;align-items:center;gap:.5rem;padding:.7rem}.selected-toll-dialog input[type=radio],.selected-toll-dialog input[type=checkbox]{width:auto;min-height:1rem}.selected-toll-dialog table{width:100%;border-collapse:collapse}.selected-toll-dialog th,.selected-toll-dialog td{text-align:left;padding:.45rem;border-bottom:1px solid #555}.selected-toll-dialog caption{font-weight:700;text-align:left;margin:.5rem 0}.selected-toll-map{isolation:isolate}.selected-toll-map > svg{width:100%;height:auto;display:block;background:#121820;border-radius:.5rem}.selected-toll-dialog .dialog-actions{display:flex;flex-wrap:wrap;gap:.5rem}.selected-toll-dialog .dialog-actions button{flex:1;min-height:44px}.selected-toll-price{font-weight:700;color:#e9ba66}.selected-toll-dialog .explanation{margin:.6rem 0}.selected-toll-dialog .note{overflow-wrap:anywhere}.selected-toll-cost-total{font-weight:700}.selected-toll-difference{font-weight:700;overflow-wrap:anywhere}.selected-toll-fuel label{display:block;margin:.6rem 0}.selected-toll-tariff label:not(.check-label){display:block;margin:.6rem 0}.selected-toll-access label{display:block;margin:.6rem 0}.selected-toll-access button{margin:.3rem 0;min-height:44px}.selected-toll-access select,.selected-toll-tariff select{width:100%;min-width:0;max-width:100%}.selected-gate-list{padding-left:1.5rem}.selected-gate-list li{margin:.5rem 0;overflow-wrap:anywhere}.selected-toll-tariff .check-label{display:flex;gap:.5rem;align-items:center}';document.head.append(style);
+ let session=null,trigger=null,chosen=null,lastState={status:'idle'},destroyed=false,operation=0,mapCleanup=null,accessSourceId=null,accessBinding='',fuelBinding='';
  const tariffControl=createSectionTariffControl({document,catalogue:tariffs,inventory,now,onLocate:()=>showMap(lastState),onChange:()=>{operation++;session?.cancel()}});dialog.insertBefore(tariffControl.element,limits);
  recall.addEventListener('click',()=>{if(tariffControl.recall(memory))status.textContent='Gares renseignées. Vérifier le tarif actuel et confirmer leur correspondance avec la nouvelle portion.'});
  const fmt=(n,unit)=>(unit==='min'?Math.round(n/60):n/1000).toLocaleString('fr-FR',{maximumFractionDigits:unit==='min'?0:1})+' '+unit;
@@ -894,17 +929,29 @@ function createSelectedTollDialog({document,calculate,getContext,validateRoute,o
  function render(state){
   lastState=state;const busy=['comparing','comparing-access','calculating','calculating-stop'].includes(state.status),proposal=state.status==='proposal';
   recall.disabled=busy||state.accessDraft||!chosen||!preparedTollPair(memory,tariffs);
-  compare.disabled=busy||!['1','2'].includes(vehicleClass.value);vehicleClass.disabled=busy;highway.disabled=busy;limit.disabled=busy;choices.hidden=!state.sections?.length;choices.replaceChildren(legend);
+  compare.disabled=busy||!['1','2'].includes(vehicleClass.value);vehicleClass.disabled=busy;highway.disabled=busy;limit.disabled=true;choices.hidden=!state.sections?.length;choices.replaceChildren(legend);
   for(const s of state.sections||[]){const label=make('label'),radio=make('input','',{type:'radio',name:'selected-toll-section',value:s.id});radio.checked=chosen===s.id;radio.disabled=busy;radio.addEventListener('change',()=>{session.cancel();chosen=s.id;accessSourceId=state.accessRootId||s.id;render(session.state())});label.append(radio,make('span','Portion '+s.number+' · '+(s.road||'Route non nommée')+' · '+fmt(s.distance,'km')));choices.append(label)}
   tariffControl.update({context:state.context,sectionKey:state.accessDraft?null:state.sections?.find(s=>s.id===chosen)?.key||null,section:state.sections?.find(s=>s.id===chosen)||null,accessChoice:state.accessDraft?null:state.accessChoice,busy});
   calculateButton.hidden=!chosen||proposal;calculateButton.disabled=busy||state.accessDraft;confirm.hidden=!proposal;confirm.disabled=busy||state.accessDraft;cancel.hidden=!busy;limits.hidden=!chosen;metrics.replaceChildren();
   renderAccess(state,busy);
   const messages={'access-draft':'Comparer les accès choisis.','comparing-access':'Vérification des accès…',idle:'',comparing:'Comparaison en cours…',choices:state.sections?.length?'Choisir une portion.':'Aucune portion avec une entrée et une sortie repérées.',calculating:'Vérification du parcours et des indications…',proposal:'Prêt à comparer.',confirmed:'Trajet choisi.',closed:'',error:state.error?.message||'Comparaison indisponible.'};status.textContent=messages[state.status]||'';
-  if(proposal){const p=state.proposal,table=make('table'),caption=make('caption','Comparer avant de choisir');table.append(caption);const rows=[['Parcours','Distance','Conduite'],['Sans péage',fmt(state.baseline.distance,'km'),fmt(state.baseline.duration,'min')],['Avec cette portion',fmt(p.route.distance,'km'),fmt(p.route.duration,'min')]];
-   rows.forEach((row,i)=>{const tr=make('tr');row.forEach((text,j)=>tr.append(make(i===0||j===0?'th':'td',text,i===0?{scope:'col'}:j===0?{scope:'row'}:{})));table.append(tr)});metrics.append(table,make('p',p.estimate?'Péage estimé : '+(p.estimate.cents/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'})+' · gares déclarées':p.price?'Péage : '+(p.price.cents/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'}):'Péage : prix inconnu',{class:'selected-toll-price'}));
-  }
+  renderCosts(state);
   showMap(state);
  }
+ function readFuel(){if(fuelConsumption.validity.badInput||fuelPrice.validity.badInput)throw Error('Saisir des nombres pour le carburant.');return comparisonFuel({consumption:fuelConsumption.value,price:fuelPrice.value})}
+ function renderCosts(state){
+  metrics.replaceChildren();let fuel;try{fuel=readFuel();fuelNote.textContent='Hypothèse commune aux deux parcours.';fuelSummary.textContent=fuel.price===null?'⛽ Renseigner le carburant':'⛽ '+fuel.price.toLocaleString('fr-FR',{maximumFractionDigits:3})+' €/L'+(fuel.consumption===null?'':' · '+fuel.consumption.toLocaleString('fr-FR')+' L/100 km')}catch(e){fuelNote.textContent=e.message;fuelSummary.textContent='⛽ Carburant à vérifier';confirm.disabled=true;return}
+  confirm.disabled=state.status!=='proposal'||!!state.accessDraft;if(state.status!=='proposal')return;
+  const p=state.proposal,c=compareSelectedTollCosts({baseline:state.baseline,proposal:p,fuel}),euro=n=>n===null?'Incomplet':n.toLocaleString('fr-FR',{style:'currency',currency:'EUR'}),table=make('table');table.append(make('caption','Comparer avant de choisir'));
+  const rows=[['Parcours','Sans péage','Avec cette portion'],['Distance',fmt(c.free.distance,'km'),fmt(c.selected.distance,'km')],['Conduite',fmt(c.free.duration,'min'),fmt(c.selected.duration,'min')],['Carburant',euro(c.free.fuelEuro),euro(c.selected.fuelEuro)],['Péage','0,00 €',c.selected.tollCents===null?'Inconnu':euro(c.selected.tollCents/100)],['Budget estimé',euro(c.free.totalEuro),euro(c.selected.totalEuro)]];
+  rows.forEach((row,i)=>{const tr=make('tr');if(i===rows.length-1)tr.className='selected-toll-cost-total';row.forEach((text,j)=>tr.append(make(i===0||j===0?'th':'td',text,i===0?{scope:'col'}:j===0?{scope:'row'}:{})));table.append(tr)});
+  const seconds=c.delta.seconds,minutes=Math.abs(seconds)/60,time=seconds===0?'Même durée estimée':(minutes<1?'Moins d’1 min':Math.round(minutes).toLocaleString('fr-FR')+' min')+(seconds<0?' gagnées':' de plus');
+  const delta=c.delta.totalEuro,cents=delta===null?null:Math.round(Math.abs(delta)*100),cost=cents===null?'Budget incomplet':cents===0?'Même budget estimé (au centime)':euro(Math.abs(delta))+(delta>0?' de plus estimés':' d’économie estimée');
+  metrics.append(make('p','⏱ ≈ '+time+' · 💰 '+cost,{class:'selected-toll-difference'}),table,make('p',p.estimate?'Péage estimé : '+euro(p.estimate.cents/100)+' · gares déclarées':p.price?'Péage : '+euro(p.price.cents/100):'Péage : prix inconnu',{class:'selected-toll-price'}));
+  if(p.estimate)metrics.append(make('p','Budget conditionnel aux gares déclarées. Aucun prix de passage garanti.',{class:'note'}));
+  if(c.selected.totalEuro===null)metrics.append(make('p',c.selected.tollCents===null?'Le prix de la portion manque : aucun écart de budget total annoncé.':'Renseigner le carburant pour comparer le budget total.',{class:'note'}));
+ }
+ for(const input of [fuelConsumption,fuelPrice])input.addEventListener('input',()=>renderCosts(lastState));
  const attempt=async fn=>{const own=++operation,current=session;try{await fn()}catch(e){if(dialog.open&&operation===own&&session===current)status.textContent=e.message}};
  function end(){operation++;mapCleanup?.();mapCleanup=null;session?.close();if(dialog.open)dialog.close();if(trigger?.isConnected&&!document.querySelector('dialog[open]'))trigger.focus()}
  close.addEventListener('click',end);dialog.addEventListener('cancel',e=>{e.preventDefault();end()});dialog.addEventListener('close',()=>{if(session?.state().status!=='closed')end()});cancel.addEventListener('click',()=>{operation++;session.cancel()});
@@ -912,18 +959,18 @@ function createSelectedTollDialog({document,calculate,getContext,validateRoute,o
  highway.addEventListener('change',()=>{operation++;session?.close();session=newSession();chosen=null;accessSourceId=null;accessBinding='';render({status:'idle'})});
  limit.addEventListener('input',()=>{if(lastState.status==='proposal'){operation++;session.cancel();render(session.state())}});
  calculateButton.addEventListener('click',()=>attempt(()=>{if(lastState.accessDraft)throw Error('Comparer les accès choisis.');let maxCents=null;if(limit.value!==''){const n=Number(limit.value);if(!Number.isFinite(n)||n<0||n>1000||Math.abs(n*100-Math.round(n*100))>1e-7)throw Error('Saisir un plafond en euros, à deux décimales.');maxCents=Math.round(n*100)}return session.choose(chosen,{maxCents,tariffChoice:tariffControl.choice()})}));
- confirm.addEventListener('click',()=>attempt(()=>{if(lastState.accessDraft)throw Error('Comparer les accès choisis.');const adoption=session.confirm();onAdopt(adoption);end()}));
+ confirm.addEventListener('click',()=>attempt(()=>{if(lastState.accessDraft)throw Error('Comparer les accès choisis.');const fuel=readFuel();if(JSON.stringify(getFuelBasis())!==fuelBinding)throw Error('Le budget ou son prix de référence a changé. Fermer et rouvrir la comparaison.');const adoption=session.confirm();onAdopt(adoption,{fuel});end()}));
  vehicleClass.addEventListener('change',()=>{operation++;session?.close();session=newSession();chosen=null;accessSourceId=null;accessBinding='';render({status:'idle'})});
  for(const select of [accessEntry,accessExit])select.addEventListener('change',()=>{operation++;chosen=null;tariffControl.reset();session.stageAccess(accessSourceId)});
  accessCompare.addEventListener('click',()=>{chosen=null;attempt(()=>session.shorten(accessSourceId,{entryId:accessEntry.value,exitId:accessExit.value}))});
  accessReset.addEventListener('click',()=>{operation++;chosen=null;accessSourceId=null;accessBinding='';tariffControl.reset();session.resetAccess()});
  const newSession=()=>createSelectedTollSession({calculate,getContext:()=>({...getContext(),vehicleClass:vehicleClass.value}),validateRoute,tariffs,inventory,now,onChange:render});
- return {open(){if(destroyed)throw Error('Écran fermé.');session?.close();session=newSession();trigger=document.activeElement;chosen=null;accessSourceId=null;accessBinding='';vehicleClass.value=memory?.vehicleClass||getContext().vehicleClass||'';highway.checked=memory?.allowHighwayOnSection===true;highwayLabel.hidden=!getContext().avoid.includes('highways');limit.value='';tariffControl.reset();render({status:'idle'});dialog.showModal();compare.focus()},close:end,destroy(){end();dialog.remove();style.remove();destroyed=true},state:()=>session?.state()||{status:'idle'}};
+ return {open(){if(destroyed)throw Error('Écran fermé.');session?.close();session=newSession();trigger=document.activeElement;chosen=null;accessSourceId=null;accessBinding='';vehicleClass.value=memory?.vehicleClass||getContext().vehicleClass||'';highway.checked=memory?.allowHighwayOnSection===true;highwayLabel.hidden=!getContext().avoid.includes('highways');limit.value='';tariffControl.reset();const basis=getFuelBasis();fuelBinding=JSON.stringify(basis);fuelConsumption.value=basis.consumption??'';fuelPrice.value=basis.price??'';fuelBox.open=false;render({status:'idle'});dialog.showModal();compare.focus()},close:end,destroy(){end();dialog.remove();style.remove();destroyed=true},state:()=>session?.state()||{status:'idle'}};
 }
 
 return {createSelectedTollDialog};
 })();
-return Object.freeze(Object.assign({},module0,module1,module2,module3,module4,module5,module6,module7,module8,module9,module10,module11));
+return Object.freeze(Object.assign({},module0,module1,module2,module3,module4,module5,module6,module7,module8,module9,module10,module11,module12));
 })();
 // END SELECTED TOLLS GENERATED
 // BEGIN SOURCES DATA MODEL
@@ -8301,11 +8348,12 @@ function selectedTollOpen(){
   return {revision,coordinates:[owner.a,owner.b].map(p=>[p[1],p[0]]),vehicle:'car',vehicleClass:$('tariffClass').value||null,optimization:'fastest',avoid:[...new Set([...owner.routing.avoid,'tollways'])],date:$('stationDeparture').value.slice(0,10)||localDate()};
  };
  const validateRoute=r=>selectedTollRouteModel(r,[r.geometry.coordinates[0],r.geometry.coordinates.at(-1)].map(p=>({point:[p[1],p[0]]})));
- selectedTollDialog=selectedTollsCore.createSelectedTollDialog({document,calculate:selectedTollCalculate,getContext,validateRoute,mapView:selectedTollMapView,tariffs:tariffData,inventory:tollInventory,memory:preparedTollRecall?.memory||null,effects:'Confirmer remplace le trajet affiché et retire ses stations comparées, son arrêt et son ancien budget de péages. Les enregistrements restent conservés.',onAdopt:adoption=>{
-  getContext();validateRoute(adoption.route);const id=crypto.randomUUID(),r=structuredClone(adoption.route);$('tariffClass').value=adoption.selection.context.vehicleClass;
+ const getFuelBasis=()=>{expireStationBudget();return {consumption:$('cons').value,price:$('budgetPrice').value,reference:budgetReference?structuredClone(budgetReference):null}};
+ selectedTollDialog=selectedTollsCore.createSelectedTollDialog({document,calculate:selectedTollCalculate,getContext,validateRoute,getFuelBasis,mapView:selectedTollMapView,tariffs:tariffData,inventory:tollInventory,memory:preparedTollRecall?.memory||null,effects:'Confirmer remplace le trajet affiché et retire ses stations comparées, son arrêt et son ancien budget de péages. Les enregistrements restent conservés.',onAdopt:(adoption,{fuel})=>{
+  getContext();validateRoute(adoption.route);const reference=fuel.price===Number($('budgetPrice').value)?structuredClone(budgetReference):{label:'Prix saisi pour la portion payante',at:new Date().toLocaleString('fr-FR')};const id=crypto.randomUUID(),r=structuredClone(adoption.route);$('tariffClass').value=adoption.selection.context.vehicleClass;
   clearRoadChoices();clearComparison();clearMeetingDraft();clearNavigation();tollState.enabled=false;tollState.key='';resetTollQuote();clearTableTolls('Portion choisie : prix à vérifier.');
   trip={...owner,base:r,a:r.geometry.coordinates[0].slice().reverse(),b:r.geometry.coordinates.at(-1).slice().reverse(),coords:r.geometry.coordinates.map(p=>[p[1],p[0]]),choices:[r],choice:0,calculatedAt:new Date().toISOString(),routing:{provider:'ors-selected',vehicle:{type:'car'},optimization:'fastest',avoid:[...adoption.selection.context.avoid],selectedTollKey:id},selectedToll:{id,selection:adoption.selection,previous:original,resumeMemory:preparedTollRecall?structuredClone(preparedTollRecall):null}};
-  preparedTollRecall=null;trip.base.alternativeNotice='Péages évités hors de la portion choisie.';delete trip.meetings;clearStations();renderRouteChoices();updateWindow();updateTripMetrics();
+  preparedTollRecall=null;trip.base.alternativeNotice='Péages évités hors de la portion choisie.';delete trip.meetings;clearStations();$('cons').value=fuel.consumption??'';$('budgetPrice').value=fuel.price??'';budgetReference=fuel.price===null?null:reference;renderRouteChoices();updateWindow();updateTripMetrics();updateBudget();
   $('appliedRouting').textContent=routingLabel(trip.routing);$('routingAttribution').innerHTML='<a href="https://openrouteservice.org/" target="_blank" rel="noopener noreferrer">© openrouteservice.org by HeiGIT</a> · © OpenStreetMap contributors';selectedTollControls();setStatus('Portion choisie. Péages évités avant et après.','ok');
  }});selectedTollDialog.open();
 }
