@@ -351,3 +351,10 @@ html[data-map-theme=night] .leaflet-bar a,html[data-map-theme=night] .leaflet-po
 html[data-map-theme=night] .leaflet-control-attribution{background:#18181de8!important;color:var(--muted)!important}html[data-map-theme=night] .leaflet-control-attribution a{color:#82baff!important}
 
 .sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+
+/* Selected portion context: supplementary to the current maneuver. */
+.guidance-toll{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;border-left:3px solid var(--gold);background:var(--panel);padding:8px 10px;margin:4px 0;font-size:.95rem;min-height:44px}
+.guidance-toll strong,.guidance-paid-badge{color:var(--gold)}
+.guidance-paid-badge{display:inline-block;font-size:.8em;border:1px solid var(--gold);border-radius:4px;padding:1px 5px;margin-left:4px}
+.guidance-toll-landmark{background:#18181d;color:#fff;border:1px solid #fff;font-weight:750}
+.guidance-toll-landmark.leaflet-tooltip-left:before{border-left-color:#18181d}.guidance-toll-landmark.leaflet-tooltip-right:before{border-right-color:#18181d}
