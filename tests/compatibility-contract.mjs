@@ -1,5 +1,10 @@
 // A bounded contract, shared by collection and publication: removing a case is not a pass.
 export const compatibilityRoadCases = [
+  'free routing limits: preparation preserves daily wait and resumes only voluntarily',
+  'free routing limits: preparation preserves minute wait and resumes only voluntarily',
+  'free routing limits: guidance preserves daily wait and resumes only voluntarily',
+  'free routing limits: guidance preserves minute wait and resumes only voluntarily',
+  'free routing limits: fresh station already compared remains confirmable during a later quota refusal',
   'selected toll station recovery: preparation skips restricted access only on explicit continuation',
   'selected toll station recovery: preparation skips snapped access only on explicit continuation',
   'selected toll station recovery: guidance can continue after restricted candidate without adopting it',

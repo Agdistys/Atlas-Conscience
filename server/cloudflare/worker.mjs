@@ -3,6 +3,7 @@ import {normalizeOrs} from '../selected-tolls/planner.mjs';
 const UPSTREAM='https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson';
 const fail=(status,code)=>Object.assign(new Error(code),{status,code,controlled:true});
 const finite=n=>typeof n==='number'&&Number.isFinite(n);
+const waitSeconds=(value,now,fallback=60)=>{const seconds=/^\d+$/.test(value||'')?Number(value):Math.ceil((Date.parse(value)-now)/1000);return Number.isFinite(seconds)&&seconds>0?Math.min(86400,Math.max(1,Math.ceil(seconds))):fallback;};
 const point=p=>Array.isArray(p)&&p.length===2&&p.every(finite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=90;
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).every(k=>keys.includes(k));
 const bounded=(value,maximum)=>{const n=Number(value);return Number.isSafeInteger(n)&&n>=1&&n<=maximum?n:0;};
@@ -43,22 +44,22 @@ export function quotaNext(current,{now,daily,minute}){
  const day=new Date(now).toISOString().slice(0,10);
  if(current&&(!Number.isSafeInteger(current.used)||current.used<0||!Array.isArray(current.calls)||current.calls.some(t=>!finite(t))||!finite(current.last)||now<current.last))throw fail(503,'INVALID_COUNTER');
  const used=current?.day===day?current.used:0,calls=(current?.calls||[]).filter(t=>t>now-60000);
- if(used>=daily)throw fail(429,'DAILY_LIMIT');if(calls.length>=minute)throw fail(429,'MINUTE_LIMIT');
+ if(used>=daily)throw Object.assign(fail(429,'DAILY_LIMIT'),{retryAfter:Math.max(1,Math.ceil((Date.parse(day+'T00:00:00Z')+86400000-now)/1000))});if(calls.length>=minute)throw Object.assign(fail(429,'MINUTE_LIMIT'),{retryAfter:Math.max(1,Math.ceil((Math.min(...calls)+60000-now)/1000))});
  return {day,used:used+1,calls:[...calls,now],last:now};
 }
 // A single SQLite-backed Durable Object serializes all reservations across Worker instances.
 // Only counters and timestamps are persisted, never coordinates, keys or IP addresses.
 export class RouteBudget{
- constructor(state){this.storage=state.storage}
+ constructor(state,{now=Date.now}={}){this.storage=state.storage;this.now=now}
  async fetch(request){
   if(request.method!=='POST'||new URL(request.url).pathname!=='/consume')return Response.json({error:{code:'NOT_FOUND'}},{status:404});
-  try{const {daily,minute}=await jsonLimited(request.body,256);await this.storage.transaction(async tx=>{const previous=await tx.get('counter');await tx.put('counter',quotaNext(previous,{now:Date.now(),daily,minute}))});return Response.json({ok:true})}
-  catch(e){return Response.json({error:{code:e.controlled?e.code:'COUNTER_UNAVAILABLE'}},{status:e.controlled?e.status:503})}
+  try{const {daily,minute}=await jsonLimited(request.body,256);await this.storage.transaction(async tx=>{const previous=await tx.get('counter');await tx.put('counter',quotaNext(previous,{now:this.now(),daily,minute}))});return Response.json({ok:true})}
+  catch(e){return Response.json({error:{code:e.controlled?e.code:'COUNTER_UNAVAILABLE'}},{status:e.controlled?e.status:503,headers:e.status===429?{'Retry-After':String(e.retryAfter)}:{}})}
  }
 }
 export function createWorker({fetchImpl=fetch,now=Date.now,timeoutMs=20000}={}){return {async fetch(request,env){
  const config=settings(env),url=new URL(request.url),origin=request.headers.get('Origin');
- const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Vary':'Origin'};
+ const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Vary':'Origin','Access-Control-Expose-Headers':'Retry-After'};
  const reply=(status,value)=>new Response(JSON.stringify(value),{status,headers});
  if(config.origins.includes(origin))headers['Access-Control-Allow-Origin']=origin;
  if(url.pathname==='/health'&&request.method==='GET')return reply(config.ready?200:503,{configured:config.ready,provider:'openrouteservice',routingQualified:false,selectedSectionsQualified:false});
@@ -77,12 +78,19 @@ export function createWorker({fetchImpl=fetch,now=Date.now,timeoutMs=20000}={}){
   const input=await jsonLimited(request.body,8192),body=routeRequest(input);
   stage='quota';const budget=config.ready?env.ROUTE_BUDGET.get(env.ROUTE_BUDGET.idFromName('global-free-v1')):null;
   const reserved=await budget.fetch(new Request('https://budget/consume',{method:'POST',body:JSON.stringify({daily:config.daily,minute:config.minute})}));
-  if(!reserved.ok){if(reserved.status===429){headers['Retry-After']='60';throw fail(429,'ROUTING_LIMIT')}throw fail(503,'COUNTER_UNAVAILABLE')}
+  if(!reserved.ok){if(reserved.status===429){
+   headers['Retry-After']=String(waitSeconds(reserved.headers.get('Retry-After'),now()));
+   let denial;try{denial=await jsonLimited(reserved.body,256,502)}catch{}
+   const code=['DAILY_LIMIT','MINUTE_LIMIT'].includes(denial?.error?.code)?denial.error.code:'ROUTING_LIMIT';
+   // Older counters may omit the delay. A daily refusal never becomes a one-minute wait.
+   if(code==='DAILY_LIMIT')headers['Retry-After']=String(waitSeconds(reserved.headers.get('Retry-After'),now(),Math.max(1,Math.ceil((Date.parse(new Date(now()).toISOString().slice(0,10)+'T00:00:00Z')+86400000-now())/1000))));
+   throw fail(429,code)
+  }throw fail(503,'COUNTER_UNAVAILABLE')}
   if(request.signal.aborted)throw fail(499,'CANCELLED');
   timer=setTimeout(()=>abort.abort(),timeoutMs);
   stage='provider';const response=await fetchImpl(UPSTREAM,{method:'POST',headers:{Authorization:env.ORS_API_KEY,'Content-Type':'application/json',Accept:'application/geo+json'},body:JSON.stringify(body),signal:abort.signal,redirect:'manual'});
   upstreamStatus=response.status;
-  if(!response.ok){await response.body?.cancel();if(response.status>=300&&response.status<400)throw fail(502,'UPSTREAM_REDIRECT_REFUSED');if(response.status===429)throw fail(429,'UPSTREAM_LIMIT');if([401,403].includes(response.status))throw fail(503,'UPSTREAM_ACCESS');throw fail(502,'UPSTREAM_UNAVAILABLE')}
+  if(!response.ok){await response.body?.cancel();if(response.status>=300&&response.status<400)throw fail(502,'UPSTREAM_REDIRECT_REFUSED');if(response.status===429){headers['Retry-After']=String(waitSeconds(response.headers.get('Retry-After'),now()));throw fail(429,'UPSTREAM_LIMIT')};if([401,403].includes(response.status))throw fail(503,'UPSTREAM_ACCESS');throw fail(502,'UPSTREAM_UNAVAILABLE')}
   const data=await jsonLimited(response.body,4*1024*1024,502);
   if(data?.error)throw fail(502,'UPSTREAM_UNAVAILABLE');
   let clean;try{clean=sanitize(data,new Date(now()).toISOString(),input.avoid)}catch(e){if(e.controlled)throw e;throw fail(502,'INVALID_UPSTREAM')}

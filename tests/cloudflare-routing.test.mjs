@@ -28,3 +28,30 @@ test('health is readable from the website origin, never wildcard readable',async
 test('an access warning is a specific refusal, never a silently accepted route',async()=>{const d=data();d.features[0].properties.warnings=[{code:1,message:'There may be restrictions on some roads'}];const f=fixture({},()=>Response.json(d));await error(f,req(),'ROAD_ACCESS_RESTRICTED',422);assert.equal(f.calls,1)});
 
 test('provider redirects are never followed and never disclose their target or the key',async()=>{for(const status of [301,302,303,307,308]){const f=fixture({},()=>new Response(key,{status,headers:{Location:'https://unapproved.example/'+key}}));await error(f,req(),'UPSTREAM_REDIRECT_REFUSED',502);assert.equal(f.calls,1);assert.equal(f.request.options.redirect,'manual')}});
+
+test('daily and minute denials cross the worker with their actual delay and readable CORS header',async()=>{
+ for(const [code,delay]of [['DAILY_LIMIT','43200'],['MINUTE_LIMIT','27']]){
+  const f=fixture({ROUTE_BUDGET:{idFromName:()=>1,get:()=>({fetch:async()=>Response.json({error:{code}},{status:429,headers:{'Retry-After':delay}})})}});
+  const r=await error(f,req(),code,429);assert.equal(r.headers.get('Retry-After'),delay);assert.equal(r.headers.get('Access-Control-Expose-Headers'),'Retry-After');assert.equal(f.calls,0);
+ }
+});
+test('daily fallback does not collapse to a minute; arbitrary counter errors are not exposed',async()=>{
+ for(const header of [null,'invalid','0','-1']){
+  const f=fixture({ROUTE_BUDGET:{idFromName:()=>1,get:()=>({fetch:async()=>Response.json({error:{code:'DAILY_LIMIT'}},{status:429,headers:header?{'Retry-After':header}:{}})})}});
+  const r=await error(f,req(),'DAILY_LIMIT',429);assert.equal(r.headers.get('Retry-After'),'43200');assert.equal(f.calls,0);
+ }
+ const f=fixture({ROUTE_BUDGET:{idFromName:()=>1,get:()=>({fetch:async()=>Response.json({error:{code:key}},{status:429})})}});const r=await f.worker.fetch(req(),f.env);assert.equal((await r.json()).error.code,'ROUTING_LIMIT');assert.equal(f.calls,0);
+});
+test('counter emits exact sliding-window and UTC reset waits without consuming denied reservations',async()=>{
+ let counter,at=Date.parse('2026-11-27T23:59:30Z');const storage={transaction:async fn=>fn({get:async()=>structuredClone(counter),put:async(k,v)=>{counter=structuredClone(v)}})};
+ const a=new RouteBudget({storage},{now:()=>at}),consume=(daily,minute)=>a.fetch(new Request('https://budget/consume',{method:'POST',body:JSON.stringify({daily,minute})}));
+ assert.equal((await consume(2,1)).status,200);at+=12000;let r=await consume(2,1);assert.equal((await r.json()).error.code,'MINUTE_LIMIT');assert.equal(r.headers.get('Retry-After'),'48');assert.equal(counter.used,1);
+ at+=18000;r=await consume(2,1);assert.equal((await r.json()).error.code,'MINUTE_LIMIT');assert.equal(r.headers.get('Retry-After'),'30');
+ at+=30000;assert.equal((await consume(2,1)).status,200);at+=60000;assert.equal((await consume(2,1)).status,200);r=await consume(2,1);assert.equal((await r.json()).error.code,'DAILY_LIMIT');assert.equal(r.headers.get('Retry-After'),'86310');assert.equal(counter.used,2);
+ at=Date.parse('2026-11-29T00:00:00Z');assert.equal((await consume(2,1)).status,200);assert.equal(counter.used,1);
+});
+test('upstream limits preserve bounded numeric or date waits without returning provider text',async()=>{
+ for(const [value,expected]of [['120','120'],[new Date(now+90000).toUTCString(),'90'],['invalid','60'],['999999','86400']]){
+  const f=fixture({},()=>new Response(key,{status:429,headers:{'Retry-After':value}}));const r=await error(f,req(),'UPSTREAM_LIMIT',429);assert.equal(r.headers.get('Retry-After'),expected);assert.equal(f.calls,1);
+ }
+});
