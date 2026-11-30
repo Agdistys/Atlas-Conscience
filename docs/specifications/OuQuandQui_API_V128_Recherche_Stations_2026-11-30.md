@@ -16,7 +16,7 @@ L’autonomie doit toujours correspondre à une estimation actuelle. La reprise 
 
 ## Correction des Champs
 
-Un champ requis vide, une valeur hors des bornes ou un filtre de portée sans autonomie empêche la recherche. Le volet contenant le champ invalide s’ouvre avant que le navigateur y place le focus. La correction précède tout accès GPS et tout calcul.
+Un champ requis vide, une valeur hors des bornes ou un filtre de portée sans autonomie empêche la recherche. Le volet contenant le champ invalide s’ouvre et le focus y est placé. En présence de plusieurs erreurs, le premier champ incorrect est présenté avant les suivants. La correction précède tout accès GPS et tout calcul.
 
 Une quantité ou une consommation incorrecte est signalée « à vérifier » dans le résumé. Les autres erreurs restent dans le message de recherche visible. Ni l’ouverture d’un volet, ni le déplacement vers les résultats ne déclenche de consultation.
 

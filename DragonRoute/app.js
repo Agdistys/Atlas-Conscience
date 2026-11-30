@@ -8702,6 +8702,14 @@ function guidanceFuelSummaries(){
  $('guidanceFuelFiltersSummary').textContent=filters.join(' · ')||'Aucun filtre supplémentaire';
 }
 function guidanceFuelReveal(field){for(let node=field.parentElement;node&&node!==$('guidanceFuelForm');node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;}
+function guidanceFuelInvalid(event){
+ event.preventDefault();guidanceFuelReveal(event.target);
+ const g=guidance,f=g?.fuel;if(!f||f.validationTarget)return;const field=f.validationTarget=event.target;
+ // WebKit cannot reliably focus a control revealed during native validation.
+ // Cancel that default action, then focus the first invalid control once all
+ // invalid events from this validation pass have finished.
+ requestAnimationFrame(()=>{f.validationTarget=null;if(!guidanceFuelCurrent(g,f)||field.validity.valid)return;$('guidanceFuelStatus').textContent=field.validationMessage||'Vérifier ce champ avant la recherche.';field.focus();field.scrollIntoView({block:'center'});});
+}
 function guidanceFuelResults(){if(!$('guidanceFuelResultsHeading').hidden){$('guidanceFuelResultsTitle').focus();$('guidanceFuelResultsTitle').scrollIntoView({block:'start'});}}
 function guidanceFuelFieldsChanged(){
  const mode=$('guidanceFuelMode').value;for(const [key,visible] of [['Near',mode==='near'],['Target',mode==='around'],['Tolerance',mode==='around']]){$('guidanceFuel'+key+'Field').hidden=!visible;$('guidanceFuel'+key).disabled=!visible}
@@ -8810,7 +8818,7 @@ async function guidanceFuelApply(){
  finally{if(guidanceFuelCurrent(g,f)&&f.controller===controller){f.busy=false;f.controller=null;guidanceFuelRender(g,f)}}
 }
 function bindGuidanceFuel(){
- $('guidanceFuelForm').addEventListener('invalid',e=>guidanceFuelReveal(e.target),true);
+ $('guidanceFuelForm').addEventListener('invalid',guidanceFuelInvalid,true);
  $('guidanceFuelResultsLink').addEventListener('click',guidanceFuelResults);
  $('guidanceFuelEdit').addEventListener('click',()=>{const summary=$('guidanceFuelSettings').querySelector('summary');summary.focus();summary.scrollIntoView({block:'start'});});
  $('guidanceFuelOpen').addEventListener('click',guidanceFuelOpen);$('guidanceFuelClose').addEventListener('click',()=>guidanceFuelClose());$('guidanceFuelDialog').addEventListener('cancel',e=>{e.preventDefault();guidanceFuelClose()});$('guidanceFuelDialog').addEventListener('close',()=>{if(!$('guidanceFuelDialog').open)guidanceFuelClose()});
