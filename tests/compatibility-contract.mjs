@@ -1,5 +1,11 @@
 // A bounded contract, shared by collection and publication: removing a case is not a pass.
 export const compatibilityRoadCases = [
+  "stations guidées : texte agrandi conserve détails, fermeture et choix accessibles",
+  "stations guidées : chiffres essentiels visibles et détails au clavier sans nouvelle recherche",
+  "stations guidées : alertes de portée et horaires restent visibles avant confirmation",
+  "stations guidées : détails ouverts conservés lors de l’examen et du retour à la liste",
+  "stations guidées : textes externes restent inertes dans la fiche et ses informations",
+  "stations guidées : anciens résultats compacts gardent leur date et restent sans choix",
   'station resumption: quota reason survives position expiry without background calculations',
   'station resumption: stale selected position offers explicit refresh without automatic requests',
   'station resumption: GPS refusal retains dated read-only results without extending their life',
