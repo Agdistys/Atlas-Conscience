@@ -37,3 +37,14 @@ for(const kind of ['GPS indisponible','délai GPS dépassé','position périmée
   expect(ctx.errors).toEqual([]);expect(await page.evaluate(()=>({storage:JSON.stringify({...localStorage}),route:navTest.route()}))).toEqual(ctx.before);
  });
 }
+
+for(const kind of ['perte GPS','pause volontaire'])test('continuité GPS : annonce reprise une seule fois après '+kind,async({page})=>{
+ const ctx=await fixture(page);await page.locator('#guidanceOpen').click();await page.locator('#guidanceSettings > summary').click();await page.locator('#guidanceVoice').check();await page.locator('#guidanceStart').click();await expect.poll(()=>watches(page)).toBe(1);
+ await fix(page,start);expect(await page.evaluate(()=>gpsTest.spoken.length)).toBe(1);
+ if(kind==='perte GPS')await page.evaluate(()=>gpsTest.callbacks.at(-1).fail({code:2}));
+ else{await page.locator('#guidancePause').click();await page.locator('#guidanceStart').click();await expect.poll(()=>watches(page)).toBe(2);}
+ await fix(page,start,{seconds:2});await expect(page.locator('#guidanceInstruction')).toContainText('gauche');
+ expect(await page.evaluate(()=>gpsTest.spoken.length)).toBe(2);
+ await fix(page,start,{seconds:3});expect(await page.evaluate(()=>gpsTest.spoken.length)).toBe(2);
+ expect(await page.evaluate(()=>gpsTest.spoken[0].text===gpsTest.spoken[1].text)).toBe(true);expect(ctx.calls).toHaveLength(2);expect(ctx.errors).toEqual([]);
+});

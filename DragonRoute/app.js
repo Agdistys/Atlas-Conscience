@@ -8625,7 +8625,7 @@ function guidanceRender(g){
  $('guidanceGps').textContent=s?.last?'Dernière position : '+new Date(s.last.at).toLocaleTimeString('fr-FR')+' · précision annoncée ±'+Math.ceil(s.last.accuracy)+' m.':'';
  $('guidanceRemaining').textContent=next&&Number.isFinite(s.remaining)?fmt(s.remaining/1000,1)+' km restants · environ '+Math.ceil(s.seconds/60)+' min de conduite, hors trafic et pauses.':'';
  if(next){const threshold=next.distance<=25?'now':next.distance<=120?'near':next.distance<=500?'far':null;if(threshold)guidanceSay(g,(next.distance<20?'À proximité':next.distance<1000?'Dans '+Math.round(next.distance/10)*10+' mètres':'Dans '+fmt(next.distance/1000,1)+' kilomètres')+', '+next.text,next.index+':'+threshold);}
- else guidanceSilence(g);guidanceMapDraw(g);
+ else{g.spoken=null;guidanceSilence(g);}guidanceMapDraw(g);
 }
 function guidanceWatch(g){
  if(!guidanceCurrent(g)||!g.model||document.hidden||['stop','arrived'].includes(g.state?.status))return;if(!navigator.geolocation){guidancePause('Géolocalisation indisponible sur cet appareil.');return}

@@ -1,5 +1,7 @@
 // A bounded contract, shared by collection and publication: removing a case is not a pass.
 export const compatibilityRoadCases = [
+  'continuité GPS : annonce reprise une seule fois après perte GPS',
+  'continuité GPS : annonce reprise une seule fois après pause volontaire',
   'continuité GPS : arrivée reconfirmée après GPS indisponible',
   'continuité GPS : écart reconfirmé après GPS indisponible',
   'continuité GPS : arrivée reconfirmée après délai GPS dépassé',

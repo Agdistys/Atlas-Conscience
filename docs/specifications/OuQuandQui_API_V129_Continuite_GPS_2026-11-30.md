@@ -12,6 +12,8 @@ Une erreur de position, une position périmée, une ambiguïté spatiale ou un s
 
 La progression déjà établie, la dernière position acceptée et l’étape courante restent conservées pour contrôler les sauts et retours en arrière. Une position dupliquée ou antérieure reste ignorée. L’arrivée nécessite toujours une proximité confirmée sur au moins deux secondes ; l’écart nécessite toujours trois observations sur au moins cinq secondes. Une arrivée ou étape déjà confirmée conserve son statut lors d’une interruption de l’application.
 
+Une annonce interrompue par une perte GPS ou une pause est réannoncée une fois quand une indication redevient qualifiée, si les annonces sont activées. Les positions suivantes dans la même plage ne répètent pas la phrase. Une reprise visuelle seule ne permet pas de conclure que le son est audible : la sortie réelle reste à vérifier sur Android.
+
 ## Parcours et reprises
 
 Le guidage reste volontaire au démarrage. Un écart confirmé permet le recalcul automatique en conservant les étapes restantes et les exclusions. Un échec du service de calcul est visible et la nouvelle tentative reste volontaire. Les réponses tardives après pause, fermeture ou remplacement de session ne doivent pas modifier la session courante. Une interruption GPS ne modifie ni le trajet préparé, ni les adresses, ni le profil, ni le budget.
