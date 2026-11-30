@@ -392,7 +392,7 @@
         <p id="installHelp" class="note">L’installation dépend du navigateur. Si aucun bouton Installer n’est proposé, consulter son menu d’installation ou d’ajout à l’écran d’accueil.</p>
         <button id="checkUpdateBtn" class="ghost" type="button" hidden>Vérifier les mises à jour</button>
       </details>
-      <footer>Prototype · DGCCRF · © OpenStreetMap · Adresses et lieux : <a href="https://cartes.gouv.fr/aide/fr/guides-utilisateur/utiliser-les-services-de-la-geoplateforme/geocodage/" target="_blank" rel="noopener noreferrer">IGN · BAN / BD TOPO · Licence Ouverte 2.0</a> · <span id="routingAttribution">OSRM</span><p>Version d'essai · PR 6 · 560ad3d · <a href="./rapport/inspection.html">Rapport d'inspection</a></p></footer>
+      <footer>Prototype · DGCCRF · © OpenStreetMap · Adresses et lieux : <a href="https://cartes.gouv.fr/aide/fr/guides-utilisateur/utiliser-les-services-de-la-geoplateforme/geocodage/" target="_blank" rel="noopener noreferrer">IGN · BAN / BD TOPO · Licence Ouverte 2.0</a> · <span id="routingAttribution">OSRM</span><p>Version d'essai · PR 6 · cb4093b · <a href="./rapport/inspection.html">Rapport d'inspection</a></p></footer>
     </section>
   </main>
   <nav id="bottomNav" class="bottom-nav" aria-label="Navigation principale">
@@ -1026,16 +1026,18 @@
  <div class="dialog-heading"><h2 id="guidanceFuelTitle" tabindex="-1">Une station sur la suite du trajet</h2><button id="guidanceFuelClose" type="button" class="icon-btn" aria-label="Fermer les stations et revenir au guidage en pause">×</button></div>
  <p id="guidanceFuelOrigin" class="app-notice">Guidage en pause. La recherche utilisera une nouvelle position GPS, à l’arrêt.</p>
  <form id="guidanceFuelForm">
-  <div class="guidance-fuel-fields">
+  <details id="guidanceFuelSettings" class="guidance-fuel-settings"><summary><span>⛽ Carburant et consommation</span><small id="guidanceFuelSettingsSummary"></small></summary><div class="guidance-fuel-fields">
    <label>Carburant<select id="guidanceFuelType"><option>E10</option><option>Gazole</option><option>SP98</option><option>SP95</option><option>E85</option><option>GPLc</option></select></label>
    <label>Litres à acheter<input id="guidanceFuelLiters" type="number" min="0.1" max="2000" step="0.1" required></label>
    <label>Consommation (L/100 km)<input id="guidanceFuelCons" type="number" min="1" max="100" step="0.1" required></label>
+  </div></details>
+  <div class="guidance-fuel-fields">
    <label>Quand faire le plein ?<select id="guidanceFuelMode"><option value="soon">Au plus tôt</option><option value="near">Bon compromis proche</option><option value="around">Vers une distance choisie</option></select></label>
    <label id="guidanceFuelNearField" hidden>Zone proche (km)<input id="guidanceFuelNear" type="number" min="0.1" max="40000" step="0.1" value="50"></label>
    <label id="guidanceFuelTargetField" hidden>Dans environ (km)<input id="guidanceFuelTarget" type="number" min="0.1" max="40000" step="0.1" value="100"></label>
    <label id="guidanceFuelToleranceField" hidden>Tolérance autour de la cible (km)<input id="guidanceFuelTolerance" type="number" min="0.1" max="40000" step="0.1" value="20"></label>
   </div>
-  <details><summary>Détour, autonomie et services</summary><div class="guidance-fuel-fields">
+  <details id="guidanceFuelFilters" class="guidance-fuel-settings"><summary><span>⚙️ Détour, autonomie et services</span><small id="guidanceFuelFiltersSummary"></small></summary><div class="guidance-fuel-fields">
    <label>Détour maximal (km), facultatif<input id="guidanceFuelMaxKm" type="number" min="0" max="1000" step="0.1"></label>
    <label>Détour maximal (min), facultatif<input id="guidanceFuelMaxMin" type="number" min="0" max="1440" step="0.1"></label>
    <label>Autonomie restante estimée maintenant (km), facultative<input id="guidanceFuelRange" type="number" min="0" max="5000" step="0.1"></label>
@@ -1048,9 +1050,11 @@
   <button id="guidanceFuelSearch" class="primary" type="submit">Chercher depuis ma position actuelle</button>
  </form>
  <p id="guidanceFuelStatus" role="status"></p><button id="guidanceFuelCancel" class="ghost" type="button" hidden>Interrompre la recherche</button>
+ <button id="guidanceFuelResultsLink" class="ghost" type="button" aria-controls="guidanceFuelCards" hidden>Voir les stations</button>
  <p id="guidanceFuelCoverage" class="note"></p>
  <div id="guidanceFuelMap" class="guidance-fuel-map" aria-label="Carte des stations comparées" hidden></div>
- <div id="guidanceFuelCards" class="guidance-fuel-cards"></div>
+ <div id="guidanceFuelResultsHeading" class="guidance-fuel-results-heading" hidden><h3 id="guidanceFuelResultsTitle" tabindex="-1">Stations comparées</h3><button id="guidanceFuelEdit" class="ghost" type="button">Modifier la recherche</button></div>
+ <div id="guidanceFuelCards" class="guidance-fuel-cards" aria-labelledby="guidanceFuelResultsTitle"></div>
  <details id="guidanceFuelPrevious" hidden><summary id="guidanceFuelPreviousTitle">Résultats précédents</summary><p id="guidanceFuelPreviousNote" class="note"></p><div id="guidanceFuelPreviousCards"></div></details>
  <p id="guidanceFuelRecovery" class="note" hidden></p>
  <button id="guidanceFuelMore" class="ghost" type="button" hidden>Comparer les stations suivantes</button>
