@@ -1,5 +1,12 @@
 // A bounded contract, shared by collection and publication: removing a case is not a pass.
 export const compatibilityRoadCases = [
+  "recherche guidée compacte : réglages lisibles et volets sans requête",
+  "recherche guidée compacte : résultats et retour aux critères sans nouveau calcul",
+  "recherche guidée compacte : champ invalide replié révélé avant tout accès GPS",
+  "recherche guidée compacte : filtre de portée sans autonomie conduit au champ manquant",
+  "recherche guidée compacte : critères modifiés annulent une position en attente",
+  "recherche guidée compacte : texte agrandi et réouverture conservent les commandes",
+
   "stations guidées : texte agrandi conserve détails, fermeture et choix accessibles",
   "stations guidées : chiffres essentiels visibles et détails au clavier sans nouvelle recherche",
   "stations guidées : alertes de portée et horaires restent visibles avant confirmation",

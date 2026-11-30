@@ -8691,8 +8691,22 @@ const guidanceFuelFields={fuel:'Type',liters:'Liters',cons:'Cons',mode:'Mode',ta
 function guidanceFuelRead(){const raw=Object.fromEntries(Object.entries(guidanceFuelFields).map(([k,v])=>[k,$('guidanceFuel'+v).value]));raw.onlyRange=$('guidanceFuelOnlyRange').checked;raw.services=[...document.querySelectorAll('[data-guidance-service]:checked')].map(x=>x.value);const o=guidanceFuelOptions(raw);if(o.onlyRange&&o.range===null)throw Error('Renseigner une autonomie actuelle pour limiter la portée.');return o;}
 function guidanceFuelCurrent(g,f){return guidanceCurrent(g)&&g.fuel===f&&$('guidanceFuelDialog').open&&!f.invalid;}
 function guidanceFuelOptionsKey(){try{return JSON.stringify(guidanceFuelRead())}catch{return null}}
+function guidanceFuelSummaries(){
+ const value=(id,unit)=>{const el=$('guidanceFuel'+id);return el.value!==''&&el.validity.valid?fmt(Number(el.value),1)+' '+unit:'à vérifier'};
+ $('guidanceFuelSettingsSummary').textContent=$('guidanceFuelType').value+' · '+value('Liters','L')+' · '+value('Cons','L/100 km');
+ const filters=[];for(const [id,unit] of [['MaxKm','km'],['MaxMin','min']])if($('guidanceFuel'+id).value!=='')filters.push('Détour ≤ '+value(id,unit));
+ if($('guidanceFuelRange').value!=='')filters.push('Autonomie '+value('Range','km')+' · réserve '+value('Reserve','km'));
+ if($('guidanceFuelOnlyRange').checked)filters.push('Portée limitée');
+ if($('guidanceFuelOpening').value!=='all')filters.push('Horaires : '+$('guidanceFuelOpening').selectedOptions[0].textContent);
+ const services=document.querySelectorAll('[data-guidance-service]:checked').length;if(services)filters.push(services+' service(s) requis');
+ $('guidanceFuelFiltersSummary').textContent=filters.join(' · ')||'Aucun filtre supplémentaire';
+}
+function guidanceFuelReveal(field){for(let node=field.parentElement;node&&node!==$('guidanceFuelForm');node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;}
+function guidanceFuelResults(){if(!$('guidanceFuelResultsHeading').hidden){$('guidanceFuelResultsTitle').focus();$('guidanceFuelResultsTitle').scrollIntoView({block:'start'});}}
 function guidanceFuelFieldsChanged(){
  const mode=$('guidanceFuelMode').value;for(const [key,visible] of [['Near',mode==='near'],['Target',mode==='around'],['Tolerance',mode==='around']]){$('guidanceFuel'+key+'Field').hidden=!visible;$('guidanceFuel'+key).disabled=!visible}
+ $('guidanceFuelRange').setCustomValidity($('guidanceFuelOnlyRange').checked&&$('guidanceFuelRange').value===''?'Renseigner une autonomie actuelle pour limiter la portée.':'');
+ guidanceFuelSummaries();
  const f=guidance?.fuel;if(f&&f.key&&f.key!==guidanceFuelOptionsKey()){f.controller?.abort();f.busy=false;f.key=null;f.selected=null;f.rows=[];f.queue=[];f.previous=null;f.problem='';guidanceFuelRender(guidance,f);$('guidanceFuelStatus').textContent='Critères modifiés. Lancer une nouvelle recherche depuis la position actuelle.';}
 }
 function guidanceFuelPosition(signal){
@@ -8708,6 +8722,7 @@ function guidanceFuelOpen(){
  $('guidanceFuelType').value=$('fuel').value;$('guidanceFuelLiters').value=$('liters').value;$('guidanceFuelCons').value=$('cons').value;$('guidanceFuelMode').value='soon';$('guidanceFuelTarget').value='100';$('guidanceFuelTolerance').value='20';$('guidanceFuelNear').value='50';
  for(const [a,b] of [['MaxKm','maxDetourKm'],['MaxMin','maxDetourMin'],['Opening','stationOpeningFilter']])$('guidanceFuel'+a).value=$(b).value;
  $('guidanceFuelRange').value='';$('guidanceFuelReserve').value='30';$('guidanceFuelOnlyRange').checked=false;
+ $('guidanceFuelSettings').open=false;$('guidanceFuelFilters').open=false;
  $('guidanceFuelServices').innerHTML=serviceSelection().map(x=>'<label class="check-label"><input type="checkbox" data-guidance-service checked value="'+escapeHtml(x)+'"> '+escapeHtml(x)+'</label>').join('');
  guidanceRangeFuelSuggestion(g);$('guidanceFuelOrigin').textContent='Guidage en pause. Recherche volontaire depuis une nouvelle position GPS, à l’arrêt. '+nodes.length+' étape(s) restante(s) conservée(s).';$('guidanceFuelStatus').textContent='Choisir les critères puis lancer la recherche.';$('guidanceFuelDialog').showModal();guidanceFuelFieldsChanged();guidanceFuelRender(g,f);$('guidanceFuelTitle').focus();
 }
@@ -8740,6 +8755,7 @@ function guidanceFuelRenew(g,f){return !!(f.origin&&guidanceFuelNeedsPosition(f.
 function guidanceFuelViewKey(g,f){const prices=rows=>(rows||[]).map(s=>priceFreshness(s.updated,Date.now(),s.receivedAt).state);return JSON.stringify([prices(f.rows),prices(f.previous?.rows),guidanceFuelRenew(g,f),f.origin&&guidanceFuelNeedsPosition(f.origin.at),f.previous&&guidanceFuelNeedsPosition(f.previous.origin.at)]);}
 function guidanceFuelRender(g,f){
  if(!guidanceFuelCurrent(g,f))return;if(f.rows.length||f.previous&&guidanceFuelNeedsPosition(f.previous.origin.at))f.previous=null;f.priceKey=guidanceFuelViewKey(g,f);const current=f.key&&f.key===guidanceFuelOptionsKey(),filtered=current&&f.origin?guidanceFuelFilter(f.rows,f.options,f.origin.at):{rows:[],expired:false,excluded:{}},renew=current&&guidanceFuelRenew(g,f);f.visible=filtered.rows;
+ $('guidanceFuelResultsLink').hidden=!filtered.rows.length;$('guidanceFuelResultsLink').textContent='Voir les '+filtered.rows.length+' station(s)';$('guidanceFuelResultsHeading').hidden=!filtered.rows.length;$('guidanceFuelResultsTitle').textContent=filtered.rows.length+' station(s) comparée(s)';
  $('guidanceFuelSearch').disabled=f.busy;$('guidanceFuelCancel').hidden=!f.busy;$('guidanceFuelMore').hidden=!current||f.busy||!renew&&(filtered.expired||!f.baseline||f.cursor>=f.queue.length);$('guidanceFuelMore').dataset.action=renew?'refresh':'more';$('guidanceFuelMore').textContent=renew?'Actualiser ma position et les stations':'Comparer les '+Math.min(g.owner.toll?1:20,f.queue.length-f.cursor)+' stations suivantes ('+(f.queue.length-f.cursor)+' restantes)';
  $('guidanceFuelRecovery').hidden=!renew;$('guidanceFuelRecovery').textContent=renew?(filtered.expired?'Comparaisons de plus de cinq minutes ou horloge incohérente : actualiser la position et les stations.':'Position à actualiser pour continuer. Les résultats datés restent consultables.'):'';
  const previous=f.previous,oldRows=previous?guidanceFuelFilter(previous.rows,previous.options,previous.origin.at).rows:[];$('guidanceFuelPrevious').hidden=!oldRows.length;$('guidanceFuelPreviousTitle').textContent='Résultats précédents · '+oldRows.length;$('guidanceFuelPreviousNote').textContent=previous?'Comparaisons depuis la position du '+new Date(previous.origin.at).toLocaleString('fr-FR')+'. Lecture seule ; une nouvelle recherche est nécessaire pour choisir un arrêt.':'';guidanceFuelContent('guidanceFuelPreviousCards',oldRows.map(s=>'<article class="guidance-fuel-previous-card">'+guidanceFuelDescribe(s,previous)+'</article>').join(''));
@@ -8751,7 +8767,7 @@ function guidanceFuelRender(g,f){
  guidanceFuelMap(g,f,filtered.rows);
 }
 async function guidanceFuelSearch(more=false){
- const g=guidance,f=g?.fuel;if(!f||f.busy||!guidanceFuelCurrent(g,f))return;let options;try{options=guidanceFuelRead()}catch(e){$('guidanceFuelStatus').textContent=e.message;return}
+ const g=guidance,f=g?.fuel;if(!f||f.busy||!guidanceFuelCurrent(g,f)||!$('guidanceFuelForm').reportValidity())return;let options;try{options=guidanceFuelRead()}catch(e){$('guidanceFuelStatus').textContent=e.message;stationFeedback('guidanceFuelStatus');return}
  if(more&&(!f.key||f.key!==JSON.stringify(options)||!f.origin||guidanceFuelRenew(g,f))){guidanceFuelRender(g,f);$('guidanceFuelStatus').textContent='Position à actualiser pour continuer. Utiliser « Actualiser ma position et les stations ».';stationFeedback('guidanceFuelStatus');return}
  const previous=!more&&f.origin&&f.rows.length&&f.options&&f.nodes?structuredClone({rows:f.rows,options:f.options,nodes:f.nodes,origin:f.origin}):null;
  const controller=new AbortController(),current=()=>guidanceFuelCurrent(g,f)&&f.controller===controller&&!controller.signal.aborted&&f.key===guidanceFuelOptionsKey();f.controller=controller;f.busy=true;f.problem='';f.selected=null;f.options=options;f.key=JSON.stringify(options);guidanceFuelRender(g,f);
@@ -8794,6 +8810,9 @@ async function guidanceFuelApply(){
  finally{if(guidanceFuelCurrent(g,f)&&f.controller===controller){f.busy=false;f.controller=null;guidanceFuelRender(g,f)}}
 }
 function bindGuidanceFuel(){
+ $('guidanceFuelForm').addEventListener('invalid',e=>guidanceFuelReveal(e.target),true);
+ $('guidanceFuelResultsLink').addEventListener('click',guidanceFuelResults);
+ $('guidanceFuelEdit').addEventListener('click',()=>{const summary=$('guidanceFuelSettings').querySelector('summary');summary.focus();summary.scrollIntoView({block:'start'});});
  $('guidanceFuelOpen').addEventListener('click',guidanceFuelOpen);$('guidanceFuelClose').addEventListener('click',()=>guidanceFuelClose());$('guidanceFuelDialog').addEventListener('cancel',e=>{e.preventDefault();guidanceFuelClose()});$('guidanceFuelDialog').addEventListener('close',()=>{if(!$('guidanceFuelDialog').open)guidanceFuelClose()});
  $('guidanceFuelForm').addEventListener('submit',e=>{e.preventDefault();guidanceFuelSearch()});$('guidanceFuelForm').addEventListener('input',guidanceFuelFieldsChanged);$('guidanceFuelForm').addEventListener('change',guidanceFuelFieldsChanged);
  $('guidanceFuelRangeConsent').addEventListener('change',()=>{if(guidance?.fuel)guidanceFuelRender(guidance,guidance.fuel)});
@@ -8840,7 +8859,7 @@ function bindGuidanceRange(){
  $('guidanceRangeForm').addEventListener('submit',e=>{e.preventDefault();guidanceRangeSave()});$('guidanceRangeForm').addEventListener('input',()=>{const g=guidance;if(g?.rangeJob){g.rangeJob.abort();g.rangeJob=null;$('guidanceRangeSave').disabled=false;$('guidanceRangeNote').textContent='Déclaration modifiée. Confirmer de nouveau.';guidanceRangeRender(g)}});
  $('guidanceRangeMode').addEventListener('change',()=>{$('guidanceRangeAmount').value='';const liters=$('guidanceRangeMode').value==='liters';$('guidanceRangeAmount').max=liters?'2000':'5000';$('guidanceRangeAmountLabel').textContent=liters?'Litres restants estimés maintenant':'Autonomie restante estimée maintenant (km)'});
  $('guidanceRangeClear').addEventListener('click',()=>{const g=guidance;if(!g)return;g.range=null;guidanceRangeClose();guidanceRender(g)});
- $('guidanceFuelRangeReuse').addEventListener('click',()=>{const g=guidance,f=g?.fuel;if(!g?.range||!f||f.busy||!guidanceFuelCurrent(g,f))return;const r=g.range;$('guidanceFuelRange').value=String(Math.floor(r.remaining*10)/10);$('guidanceFuelReserve').value=String(r.reserve);$('guidanceFuelCons').value=String(r.cons);$('guidanceFuelForm').querySelector('details').open=true;guidanceFuelFieldsChanged();$('guidanceFuelRangeSnapshot').textContent='Estimation reprise sur confirmation personnelle. Vérifier la valeur avant la recherche ; le suivi d’autonomie du guidage reste à réactualiser.';$('guidanceFuelRange').focus();});
+ $('guidanceFuelRangeReuse').addEventListener('click',()=>{const g=guidance,f=g?.fuel;if(!g?.range||!f||f.busy||!guidanceFuelCurrent(g,f))return;const r=g.range;$('guidanceFuelRange').value=String(Math.floor(r.remaining*10)/10);$('guidanceFuelReserve').value=String(r.reserve);$('guidanceFuelCons').value=String(r.cons);$('guidanceFuelFilters').open=true;guidanceFuelFieldsChanged();$('guidanceFuelRangeSnapshot').textContent='Estimation reprise sur confirmation personnelle. Vérifier la valeur avant la recherche ; le suivi d’autonomie du guidage reste à réactualiser.';$('guidanceFuelRange').focus();});
 }
 // END GUIDANCE RANGE CONTROLLER
 
