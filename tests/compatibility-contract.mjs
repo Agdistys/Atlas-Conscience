@@ -1,5 +1,14 @@
 // A bounded contract, shared by collection and publication: removing a case is not a pass.
 export const compatibilityRoadCases = [
+  'continuité GPS : arrivée reconfirmée après GPS indisponible',
+  'continuité GPS : écart reconfirmé après GPS indisponible',
+  'continuité GPS : arrivée reconfirmée après délai GPS dépassé',
+  'continuité GPS : écart reconfirmé après délai GPS dépassé',
+  'continuité GPS : arrivée reconfirmée après position périmée',
+  'continuité GPS : écart reconfirmé après position périmée',
+  'continuité GPS : arrivée reconfirmée après silence entre positions',
+  'continuité GPS : écart reconfirmé après silence entre positions',
+
   "recherche guidée compacte : plusieurs champs invalides corrigés dans leur ordre",
   "recherche guidée compacte : réglages lisibles et volets sans requête",
   "recherche guidée compacte : résultats et retour aux critères sans nouveau calcul",

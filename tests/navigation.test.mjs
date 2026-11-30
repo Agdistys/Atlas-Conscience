@@ -25,3 +25,31 @@ test('guidage : pictogramme issu de la manœuvre structurée, jamais du nom de r
  assert.equal(m.steps[1].modifier,'left');assert.equal(c.guidanceSymbol(m.steps[1]),'↰');
  assert.equal(c.guidanceSymbol({type:'roundabout',exit:3}),'⟲');assert.equal(c.guidanceSymbol({type:'arrive'}),'⚑');assert.equal(c.guidanceSymbol({type:'turn',modifier:'uturn'}),'↶');
 });
+
+for(const destination of ['finale','étape'])test('continuité GPS : arrivée '+destination+' après silence exige une nouvelle proximité',()=>{
+ const points=destination==='finale'?[start,end]:[start,end,[5.01,45.01]],m=c.guidanceModel(road(points),'osrm',points.map(p=>({point:[p[1],p[0]]})));
+ let s=c.guidanceTrack(m,null,fix(end),now);s=c.guidanceTrack(m,s,fix(end,now+20000),now+20000);
+ assert.equal(s.status,'active');assert.equal(s.nearSince,now+20000);
+ s=c.guidanceTrack(m,s,fix(end,now+22000),now+22000);assert.equal(s.status,destination==='finale'?'arrived':'stop');
+});
+test('continuité GPS : sortie de route après silence exige trois observations récentes',()=>{
+ const m=model(),p=[5.02,45.02];let s=null;
+ for(const dt of [0,3000,20000])s=c.guidanceTrack(m,s,fix(p,now+dt),now+dt);
+ assert.equal(s.status,'uncertain');assert.equal(s.offCount,1);assert.equal(s.offSince,now+20000);
+ s=c.guidanceTrack(m,s,fix(p,now+23000),now+23000);assert.equal(s.status,'uncertain');
+ s=c.guidanceTrack(m,s,fix(p,now+26000),now+26000);assert.equal(s.status,'offroute');
+});
+test('continuité GPS : intervalle limite et date dupliquée ne créent pas une interruption',()=>{
+ const m=model();let s=c.guidanceTrack(m,null,fix(end),now);
+ const duplicate=c.guidanceTrack(m,s,fix(end),now+15000);assert.equal(duplicate.ignored,true);assert.equal(duplicate.nearSince,now);
+ s=c.guidanceTrack(m,s,fix(end,now+15000),now+15000);assert.equal(s.status,'arrived');
+});
+test('continuité GPS : incertitude conserve progression et étape, annule seulement les confirmations',()=>{
+ const m=model();let s=c.guidanceTrack(m,null,fix([5.005,45.003]),now);s={...s,nearSince:now,offSince:now,offCount:2};
+ const uncertain=c.guidanceUncertain(s,'GPS indisponible');assert.equal(uncertain.progress,s.progress);assert.equal(uncertain.leg,s.leg);assert.equal(uncertain.last,s.last);assert.equal(uncertain.next,null);assert.equal(uncertain.remaining,null);assert.equal(uncertain.nearSince,null);assert.equal(uncertain.offCount,0);assert.equal(uncertain.offSince,null);
+ const back=c.guidanceTrack(m,uncertain,fix([5.003,45],now+3000),now+3000);assert.equal(back.status,'uncertain');assert.equal(back.offCount,1);assert.match(back.message,/arrière/);
+});
+test('continuité GPS : position ambiguë annule un écart en cours',()=>{
+ const m=model();let s=c.guidanceTrack(m,null,fix(start),now);s={...s,offCount:2,offSince:now};
+ m.segments.push({...m.segments[0],at:110});s=c.guidanceTrack(m,s,fix(start,now+3000),now+3000);assert.equal(s.status,'uncertain');assert.equal(s.offCount,0);assert.equal(s.offSince,null);
+});
