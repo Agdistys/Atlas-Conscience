@@ -1048,6 +1048,7 @@ const SOURCE_REFS={
  tariffs:['Tarifs APRR / AREA','https://voyage.aprr.fr/tarifs-de-peage'],
  bridges:['Ponts de Normandie et de Tancarville · DILA','https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000053916305'],
  gates:['Inventaire des gares','https://www.data.gouv.fr/datasets/gares-de-peage-du-reseau-routier-national-concede'],
+ overpass:['Overpass Private.coffee · conditions et confidentialité','https://overpass.private.coffee/'],
  carbon:['Modèles Impact CO₂','https://impactco2.fr/'],
 };
 function sourcesInventory(config={},context={}){
@@ -1058,6 +1059,7 @@ function sourcesInventory(config={},context={}){
  add('library','Bibliothèque de carte · Leaflet / jsDelivr','startup',leaf,'Chargement automatique au démarrage.','Fichiers de la bibliothèque demandés, IP et informations de connexion ; référent selon le navigateur.','Dessiner et manipuler les cartes.','Logiciel Leaflet ; conditions du distributeur jsDelivr distinctes.','Aucun lieu saisi n’est ajouté à ces demandes de fichiers par l’application. Une configuration différente exige sa propre vérification.',['leaflet','cdn']);
  add('tiles','Fonds de carte · OpenStreetMap','startup',known(c.tileUrl,'https://tile.openstreetmap.org/{z}/{x}/{y}.png'),'Carte initiale puis déplacement, zoom ou affichage d’un résultat. Carte Vélo’v : fournisseur OSM fixe.','Numéros des tuiles, correspondant à la zone et au zoom affichés ; IP et référent.','Afficher le fond cartographique.','Données OpenStreetMap : ODbL. Conditions du service de tuiles distinctes.','Une zone affichée peut révéler une localisation. La carte ne certifie pas l’accès au terrain. Le panneau Vélo’v utilise aussi OSM, même si le fond principal est personnalisé.',['osm','tiles']);
  add('geocode','Recherche de lieux · IGN','request',known(c.geocodingApi,'https://data.geopf.fr/geocodage/search'),'Validation d’un trajet, recherche explicite d’une adresse ou d’une rencontre ; pas à chaque frappe.','Texte du lieu recherché ; index adresses/lieux, limite de résultats. Un lieu déjà résolu peut être réutilisé en mémoire.','Trouver les coordonnées à partir des lieux saisis.','BAN et lieux BD TOPO ; licences des jeux et conditions IGN.','France ; une réponse ou un libellé ne garantit pas une adresse exacte. Le carnet d’adresses entier n’est pas transmis.',['geo']);
+ add('quick-poi','Lieux utiles · OpenStreetMap / Overpass Private.coffee','request','configured','Bouton Chercher dans cette zone uniquement ; ni saisie ni suivi automatique.','Catégorie et centre de la zone de 3 km ; adresse IP. Aucun carnet, profil ou trajet complet.','Rechercher des commerces et équipements déclarés.','ODbL ; service public Overpass partagé, consultation ponctuelle gratuite.','Maximum 100 éléments, cache local en mémoire 5 minutes. Données déclaratives, couverture non exhaustive ; aucune disponibilité ou ouverture garantie. Ne constitue pas un service public à grande échelle.',['osm','overpass']);
  add('osrm','Route standard et accès aux stations · OSRM','request',known(c.osrm,'https://router.project-osrm.org'),'Calcul routier standard, alternatives, rencontres, comparaison choisie et accès routiers aux stations.','Coordonnées de départ, arrivée, arrêts, rencontres et candidates comparées ; options de géométrie et distances/durées.','Calculer des routes et des matrices de distances.','Données OpenStreetMap : ODbL ; moteur OSRM sous BSD.','Profil automobile sans exclusions dans ce raccordement. L’heure prévue et les prix carburant ne sont pas ajoutés à ces requêtes.',['osrm','osm']);
  add('ign','Route contrainte et marche · IGN','request',c.ignRouting===true?'configured':'disabled','Calcul au plus court, voiture sans autoroute, marche ou comparaison explicitement demandée.','Coordonnées des extrémités et étapes, profil voiture/piéton, durée ou distance, exclusion d’autoroute si choisie.','Calculer une géométrie à partir du réseau BD TOPO.','BD TOPO : Licence Ouverte 2.0 ; conditions du service IGN.','Pas de trafic direct ni de qualification caravane/poids lourd. Un cache daté en mémoire peut éviter de répéter un appel.',['ign']);
  add('routing-relay','Routage avancé · relais OpenRouteService','request',context.routing?'unreviewed':c.routingApi?'unreviewed':'disabled','Si configuré : calcul et détours avec les options acceptées.','Coordonnées, exclusions, type et gabarit du véhicule, demande d’alternatives ; relais puis fournisseur prévu OpenRouteService.','Prévoir le calcul avancé via un service intermédiaire.','Conditions du relais et du fournisseur à qualifier.','Désactivé dans l’aperçu courant. Une adresse de service configurée ne prouve ni sa disponibilité, ni ses conditions, ni l’adéquation au terrain.',[],'Aucune clé demandée aux visiteurs ; accès et compte côté opérateur à qualifier.');
@@ -1074,7 +1076,7 @@ function sourcesInventory(config={},context={}){
 }
 function sourcesFilter(rows,filter){if(!['all','startup','request','local','review'].includes(filter))return [];return rows.filter(r=>filter==='all'||(filter==='review'?['disabled','unreviewed'].includes(r.status):r.group===filter))}
 function sourceLocalInventory(read,scope){
- return [['profile','Profil : véhicules, adresses et favoris','profile',[4,3,2,1]],['road','Préparations route et marche','prepared',[12,11,10,9,8,7,6,5,4,3,2,1]],['transit','Préparations collectives','transit-prepared',[3,2,1]],['cycle','Préparations vélo','cycling-prepared',[2,1]],['shared','Préparations vélo partagé','shared-bike-prepared',[2,1]],['journal','Journal des déplacements déclarés','journal',[3,2,1]],['comparisons','Comparaisons historiques','comparisons',[1]],['multi','Parcours à plusieurs arrêts','multi-stops',[1]]].map(([id,label,prefix,versions])=>{
+ return [['profile','Profil : véhicules, adresses et favoris','profile',[4,3,2,1]],['road','Préparations route et marche','prepared',[12,11,10,9,8,7,6,5,4,3,2,1]],['transit','Préparations collectives','transit-prepared',[3,2,1]],['cycle','Préparations vélo','cycling-prepared',[2,1]],['shared','Préparations vélo partagé','shared-bike-prepared',[2,1]],['journal','Journal des déplacements déclarés','journal',[3,2,1]],['comparisons','Comparaisons historiques','comparisons',[1]],['multi','Parcours à plusieurs arrêts','multi-stops',[1]],['recent','Adresses récentes de la recherche','recent-places',[1]]].map(([id,label,prefix,versions])=>{
   try{const copies=versions.filter(v=>read('dragonroute.'+prefix+'.v'+v+'.'+scope)!==null).length;return {id,label,copies,state:copies?'present':'absent'}}catch{return {id,label,copies:null,state:'unavailable'}}
  });
 }
@@ -1359,7 +1361,7 @@ function profileNumber(value,min,max){if(typeof value!=="number"||!Number.isFini
 function addressKey(value){return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ').toLocaleLowerCase('fr-FR')}
 function temporaryAddress(value){return ['ma position','__current__'].includes(addressKey(value))}
 function validateSavedPlace(place){
- if(!place||typeof place!=='object'||!['ign','dgccrf'].includes(place.source))throw new Error('Lieu mémorisé invalide');
+ if(!place||typeof place!=='object'||!['ign','dgccrf','osm'].includes(place.source))throw new Error('Lieu mémorisé invalide');
  const label=profileText(place.label,1000),resolvedAt=profileText(place.resolvedAt,40);
  if(!label||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(resolvedAt)||!Number.isFinite(Date.parse(resolvedAt))||new Date(resolvedAt).toISOString()!==(resolvedAt.includes('.')?resolvedAt:resolvedAt.replace('Z','.000Z')))throw new Error('Date ou libellé du lieu invalide');
  return {lat:profileNumber(place.lat,-90,90),lon:profileNumber(place.lon,-180,180),label,source:place.source,resolvedAt};
@@ -1396,7 +1398,7 @@ function validateVehicleToll(t){
 function validateVehicle(v){
  if(!v||!["car","caravan","van","truck"].includes(v.type)||!Object.hasOwn(fuelField,v.fuel))throw new Error('Véhicule invalide');
  const dimensions=v.dimensions==null?undefined:validateDimensions(v.dimensions);
- return {name:profileText(v.name,80),type:v.type,fuel:v.fuel,cons:profileNumber(v.cons,1,100),liters:profileNumber(v.liters,1,2000),...(dimensions?{dimensions}:{}),...(v.toll!=null?{toll:validateVehicleToll(v.toll)}:{})};
+ return {name:profileText(v.name,80),type:v.type,fuel:v.fuel,cons:profileNumber(v.cons,1,100),liters:profileNumber(v.liters,1,2000),...(v.capacity!=null?{capacity:profileNumber(v.capacity,1,2000)}:{}),...(dimensions?{dimensions}:{}),...(v.toll!=null?{toll:validateVehicleToll(v.toll)}:{})};
 }
 function legacyProfileExport(data){
  if(![1,2,3].includes(data?.version))throw new Error('Ancien format non reconnu.');
@@ -1790,7 +1792,7 @@ function bindJournal(){
  });
 }
 
-function placeDescription(place){return `${place.label} · ${place.source==='dgccrf'?'DGCCRF':'IGN'} · choix du ${new Date(place.resolvedAt).toLocaleDateString('fr-FR')}`}
+function placeDescription(place){return `${place.label} · ${place.source==='dgccrf'?'DGCCRF':place.source==='osm'?'OpenStreetMap':'IGN'} · choix du ${new Date(place.resolvedAt).toLocaleDateString('fr-FR')}`}
 function clearRememberedInput(field){if(field==='start'){currentPos=null;currentFix=null;updateGpsOrigin()}preparationInputs[field]=null;resumePreparation=null;updateResumePreparation();rememberedInputs[field]=null;favoriteInputs[field]=null;$(field+'PlaceNote').hidden=true}
 function resetRememberedInputs(){clearRememberedInput('start');clearRememberedInput('end')}
 function returnTripPlace(field){
@@ -1815,7 +1817,7 @@ function swapTripEnds(){
   // Reuse the session's fixed-point slot; no saved preparation or profile is changed.
   preparationInputs[field]={value:point.value.trim(),place:point.place,note:point.note};
   // Preserve only recognized fixed-place provenance when reusing a favorite.
-  if(['ign','dgccrf'].includes(point.place.source))try{rememberedInputs[field]={value:point.value.trim(),place:validateSavedPlace(point.place)}}catch{}
+  if(['ign','dgccrf','osm'].includes(point.place.source))try{rememberedInputs[field]={value:point.value.trim(),place:validateSavedPlace(point.place)}}catch{}
   $(field+'PlaceNote').textContent=point.note;$(field+'PlaceNote').hidden=false;
  }
  tripPlaceError=null;refreshArrival();refreshTripValidation();
@@ -1891,7 +1893,7 @@ function showVehicleDimensions(d){
 function editVehicle(id=null){
  const v=profile.vehicles.find(x=>x.id===id)||defaultVehicle();vehicleDraftId=v.id||null;
  for(const [el,key] of [['vehicleName','name'],['vehicleType','type'],['vehicleFuel','fuel'],['vehicleCons','cons'],['vehicleLiters','liters']])$(el).value=v[key];
- $('vehicleTollClass').value=v.toll?.vehicleClass??'';$('vehicleTollHeight').value=v.toll?.height??'';$('vehicleTollPtac').value=v.toll?.ptac??'';
+ $('vehicleCapacity').value=v.capacity??'';$('vehicleTollClass').value=v.toll?.vehicleClass??'';$('vehicleTollHeight').value=v.toll?.height??'';$('vehicleTollPtac').value=v.toll?.ptac??'';
  $('vehicleEditorTitle').textContent=vehicleDraftId?'Modifier un véhicule':'Ajouter un véhicule';showVehicleDimensions(v.dimensions);resetVehicleDuplicate();
 }
 function renderVehicles(){
@@ -6721,7 +6723,7 @@ function bindProfile(){
     e.preventDefault();if(busy)return;
     try{
       const dimensions=vehicleFormDimensions(),next=structuredClone(profile),toll={vehicleClass:$('vehicleTollClass').value||null,height:$('vehicleTollHeight').value===''?null:Number($('vehicleTollHeight').value),ptac:$('vehicleTollPtac').value===''?null:Number($('vehicleTollPtac').value)};
-      const vehicle={id:vehicleDraftId||crypto.randomUUID(),...validateVehicle({name:$('vehicleName').value.trim(),type:$('vehicleType').value,fuel:$('vehicleFuel').value,cons:Number($('vehicleCons').value),liters:Number($('vehicleLiters').value),...(Object.values(toll).some(v=>v!==null)?{toll}:{}),...(dimensions?{dimensions}:{})})};
+      const vehicle={id:vehicleDraftId||crypto.randomUUID(),...validateVehicle({name:$('vehicleName').value.trim(),type:$('vehicleType').value,fuel:$('vehicleFuel').value,cons:Number($('vehicleCons').value),liters:Number($('vehicleLiters').value),...($('vehicleCapacity').value!==''?{capacity:Number($('vehicleCapacity').value)}:{}),...(Object.values(toll).some(v=>v!==null)?{toll}:{}),...(dimensions?{dimensions}:{})})};
       const duplicates=duplicateVehicles(vehicle,next.vehicles);
       if(duplicates.length&&!$('allowVehicleDuplicate').checked){$('vehicleDuplicates').hidden=false;$('vehicleDuplicateNote').textContent='Ce nom existe déjà. Les véhicules resteront distincts ; aucun ne sera remplacé.';$('allowVehicleDuplicate').focus();return}
       const index=next.vehicles.findIndex(v=>v.id===vehicle.id);if(index<0)next.vehicles.push(vehicle);else next.vehicles[index]=vehicle;
@@ -8977,7 +8979,7 @@ function applyCompactPreferences(){
 }
 function saveAddressFrom(field){
  if(busy)return;const value=$(field).value.trim();if(!value||temporaryAddress(value)){setStatus('Choisir une adresse fixe avant de l’enregistrer.');return}
- openProfile();resetAddressForm();$('addressValue').value=value;const source=returnTripPlace(field);addressDraft=source.place&&['ign','dgccrf'].includes(source.place.source)?{value,place:validateSavedPlace(source.place)}:null;updateAddressDraft();$('addressName').focus();
+ openProfile();resetAddressForm();$('addressValue').value=value;const source=returnTripPlace(field);addressDraft=source.place&&['ign','dgccrf','osm'].includes(source.place.source)?{value,place:validateSavedPlace(source.place)}:null;updateAddressDraft();$('addressName').focus();
 }
 function updateMapTimeBand(){
  const now=Date.now();$('mapClock').textContent=new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'}).format(now);$('mapClock').dateTime=new Date(now).toISOString();
@@ -9024,11 +9026,156 @@ function bindCompactPreparation(){
  const timingObserver=new MutationObserver(updateMapTimeBand);timingObserver.observe($('tripTiming'),{subtree:true,childList:true,attributes:true});timingObserver.observe($('summary'),{attributes:true,attributeFilter:['hidden']});setInterval(updateMapTimeBand,15000);updateMapTimeBand();
 }
 
+// BEGIN QUICK POI MODEL
+const QUICK_POI_CATEGORIES={supermarket:{label:'Supermarché',filter:'["shop"="supermarket"]'},water:{label:'Eau potable déclarée',filter:'["amenity"="drinking_water"]'},toilets:{label:'Toilettes',filter:'["amenity"="toilets"]'},atm:{label:'Distributeur de billets',filter:'["amenity"="atm"]'}};
+function quickPoiQuery(category,point){
+ if(!Object.hasOwn(QUICK_POI_CATEGORIES,category)||!Array.isArray(point)||point.length!==2||!point.every(Number.isFinite)||Math.abs(point[0])>90||Math.abs(point[1])>180)throw Error('Zone de recherche invalide.');
+ return `[out:json][timeout:15][maxsize:1048576];nwr${QUICK_POI_CATEGORIES[category].filter}(around:3000,${point[0].toFixed(3)},${point[1].toFixed(3)});out center tags 100;`;
+}
+function quickPoiRows(data,category,center){
+ if(!data||data.remark||!Array.isArray(data.elements)||data.elements.length>100||!QUICK_POI_CATEGORIES[category])throw Error('Réponse incomplète du service. Réessayer plus tard.');
+ const clean=v=>typeof v==='string'?v.slice(0,500):'',rows=[],seen=new Set();
+ for(const row of data.elements){
+  const t=row.tags||{},lat=row.lat??row.center?.lat,lon=row.lon??row.center?.lon;
+  if(!['node','way','relation'].includes(row.type)||!Number.isSafeInteger(row.id)||row.id<1||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)continue;
+  if((category==='supermarket'?t.shop!=='supermarket':t.amenity!==({water:'drinking_water',toilets:'toilets',atm:'atm'})[category])||['private','no'].includes(t.access)||category==='water'&&t.drinking_water==='no')continue;
+  const r=Math.PI/180,a=Math.sin((lat-center[0])*r/2)**2+Math.cos(lat*r)*Math.cos(center[0]*r)*Math.sin((lon-center[1])*r/2)**2,distance=12742000*Math.asin(Math.min(1,Math.sqrt(a)));
+  if(distance>3100)continue;const id=row.type+'/'+row.id;if(seen.has(id))continue;seen.add(id);
+  rows.push({id,lat,lon,name:clean(t.name)||QUICK_POI_CATEGORIES[category].label,address:[t['addr:housenumber'],t['addr:street'],t['addr:postcode'],t['addr:city']].map(clean).filter(Boolean).join(' ').slice(0,250),distance,hours:clean(t.opening_hours),access:clean(t.access),fee:clean(t.fee),wheelchair:clean(t.wheelchair)});
+ }
+ return rows.sort((a,b)=>a.distance-b.distance||a.id.localeCompare(b.id));
+}
+// END QUICK POI MODEL
+let quickPoiCategory=null,quickPoiWait=0,quickPoiMarker=null;
+const quickPoiCache=new Map();
+function quickPoiCenter(){
+ const choice=$('quickPoiArea').value,p=choice==='start'?trip?.a:choice==='end'?trip?.b:null;
+ if(choice!=='map'){if(!p)throw Error('Calculer un trajet ou choisir le centre de la carte.');return [...p]}
+ if(!map)throw Error('Fond de carte indisponible. Choisir le départ ou l’arrivée d’un trajet calculé.');const c=map.getCenter();return [c.lat,c.lng];
+}
+function quickSavePlace(a){
+ if(busy||guidance)return;quickCancel();$('quickSearchDialog').close();openProfile();resetAddressForm();$('addressName').value=a.name;$('addressValue').value=a.value;addressDraft={value:a.value,place:structuredClone(a.place)};updateAddressDraft();$('addressFolder').focus();
+}
+function renderQuickPoi(rows,receivedAt,baseDate,limited){
+ const list=$('quickSearchResults');list.replaceChildren();
+ for(const row of rows){const article=document.createElement('article');article.className='saved-row';const title=document.createElement('h3'),meta=document.createElement('p');title.textContent=row.name;meta.className='note';meta.textContent=`${fmt(row.distance/1000,1)} km à vol d’oiseau${row.address?' · '+row.address:''}`;article.append(title,meta);
+  const a={name:row.name.slice(0,80),value:(row.address||row.name+' · '+row.lat.toFixed(5)+', '+row.lon.toFixed(5)).slice(0,250),place:{lat:row.lat,lon:row.lon,label:(row.name+' · '+(row.address||'point OpenStreetMap')).slice(0,1000),source:'osm',resolvedAt:receivedAt}};
+  const choose=document.createElement('div');quickPlaceButton(a,choose,{remember:true});choose.querySelector('strong').textContent='Choisir comme arrivée';article.append(choose);
+  const save=document.createElement('button');save.type='button';save.className='ghost';save.textContent='📌 Enregistrer dans mes adresses';save.addEventListener('click',()=>quickSavePlace(a));article.append(save);
+  const locate=document.createElement('button');locate.type='button';locate.className='ghost';locate.textContent='🗺️ Voir sur la carte';locate.disabled=!map;locate.addEventListener('click',()=>{if(!map)return;$('quickSearchDialog').close();quickPoiMarker?.remove();quickPoiMarker=L.marker([row.lat,row.lon],{title:row.name}).addTo(map);const text=document.createElement('span');text.textContent=row.name;quickPoiMarker.bindPopup(text).openPopup();map.setView([row.lat,row.lon],16);mapFocus()});article.append(locate);
+  const info=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Horaires et accès';info.append(summary);for(const [label,value]of [['Horaires déclarés',row.hours],['Accès déclaré',row.access],['Payant',row.fee],['Fauteuil roulant',row.wheelchair]]){const p=document.createElement('p');p.className='note';p.textContent=label+' : '+(value||'non renseigné');info.append(p)}article.append(info);list.append(article);
+ }
+ const p=document.createElement('p');p.className='note';p.textContent=`Consulté le ${new Date(receivedAt).toLocaleString('fr-FR')}. Base OSM : ${Number.isFinite(Date.parse(baseDate))?new Date(baseDate).toLocaleString('fr-FR'):'date non renseignée'}. Ouverture, accès et état actuel non vérifiés. `;const a=document.createElement('a');a.textContent='© OpenStreetMap contributors · ODbL';a.href='https://www.openstreetmap.org/copyright';a.target='_blank';a.rel='noopener noreferrer';p.append(a);list.append(p);
+ $('quickSearchStatus').textContent=rows.length?`${rows.length} lieux proposés.${limited?' Recherche limitée aux 100 éléments reçus ; liste non exhaustive.':''}`:'Aucun lieu exploitable dans les données reçues. Cela ne prouve pas l’absence de lieu dans cette zone.';
+}
+async function searchQuickPoi(){
+ if(busy||guidance||!quickPoiCategory)return;quickCancel();const job=quickJob=new AbortController(),current=()=>quickJob===job&&!job.signal.aborted&&$('quickSearchDialog').open;
+ let timer;try{const center=quickPoiCenter(),category=quickPoiCategory,query=quickPoiQuery(category,center),cached=quickPoiCache.get(query);
+  $('quickSearchResults').replaceChildren();if(cached&&Date.now()-cached.at<300000){renderQuickPoi(cached.rows,cached.receivedAt,cached.baseDate,cached.limited);return}
+  if(Date.now()<quickPoiWait)throw Error('Service en attente. Réessayer dans '+Math.ceil((quickPoiWait-Date.now())/1000)+' s.');
+  quickPoiWait=Date.now()+5000;$('quickSearchStatus').textContent='Recherche dans un rayon de 3 km…';$('quickSearchCancel').hidden=false;$('quickPoiSearch').disabled=true;
+  timer=setTimeout(()=>job.abort('timeout'),20000);
+  const response=await fetch('https://overpass.private.coffee/api/interpreter',{method:'POST',body:new URLSearchParams({data:query}),signal:job.signal,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
+  if(!current())return;if(!response.ok){if([429,504,503].includes(response.status))quickPoiWait=Date.now()+60000;await response.body?.cancel();throw Error('Service indisponible ou occupé. Aucune relance automatique.')}
+  const reader=response.body.getReader(),chunks=[];let size=0;try{while(true){const {value,done}=await reader.read();if(done)break;size+=value.length;if(size>1500000){await reader.cancel();throw Error('Réponse trop volumineuse. Déplacer la carte et réessayer.')}chunks.push(value)}}finally{reader.releaseLock()}
+  const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length}const data=JSON.parse(new TextDecoder().decode(bytes));if(!current())return;
+  const rows=quickPoiRows(data,category,center),receivedAt=new Date().toISOString(),baseDate=data.osm3s?.timestamp_osm_base,limited=data.elements.length===100;
+  if(quickPoiCache.size>=10)quickPoiCache.delete(quickPoiCache.keys().next().value);quickPoiCache.set(query,{rows,receivedAt,baseDate,limited,at:Date.now()});renderQuickPoi(rows,receivedAt,baseDate,limited);
+ }catch(err){if(quickJob===job&&$('quickSearchDialog').open)$('quickSearchStatus').textContent=job.signal.aborted?'Recherche interrompue ou délai dépassé.':err.message}
+ finally{clearTimeout(timer);if(quickJob===job)quickCancel()}
+}
+
+// Map-first entry points. Search is explicit; choosing a place never starts navigation.
+const QUICK_RECENTS_KEY='dragonroute.recent-places.v1.'+PROFILE_SCOPE;
+let quickJob=null,quickRecents=[],quickStorageNotice='';
+function readQuickRecents(){
+ quickStorageNotice='';try{const raw=localStorage.getItem(QUICK_RECENTS_KEY);if(raw===null){quickRecents=[];return}const data=JSON.parse(raw);if(!Array.isArray(data)||data.length>20)throw Error();quickRecents=data.map(a=>({name:profileText(a.name,80),value:profileText(a.value,250),place:validateSavedPlace(a.place)}))}
+ catch{quickRecents=[];quickStorageNotice='Historique illisible ou stockage inaccessible ; copie conservée.'}
+}
+function quickRemember(a){
+ readQuickRecents();if(quickStorageNotice)return;const next=[a,...quickRecents.filter(x=>x.place.lat!==a.place.lat||x.place.lon!==a.place.lon)].slice(0,20);
+ try{localStorage.setItem(QUICK_RECENTS_KEY,JSON.stringify(next));quickRecents=next}catch{quickStorageNotice='Adresse choisie, mais historique non enregistré.'}
+}
+function quickCancel(){quickJob?.abort();quickJob=null;$('quickPoiSearch').disabled=false;$('quickSearchCancel').hidden=true;$('quickSearchForm').querySelector('button').disabled=false}
+function quickPlaceButton(a,target,{remember=false}={}){
+ const button=document.createElement('button');button.type='button';button.className='ghost quick-place';
+ const name=document.createElement('strong'),value=document.createElement('span');name.textContent=a.name;value.textContent=a.value;button.append(name,value);button.disabled=temporaryAddress(a.value);
+ button.addEventListener('click',()=>{if(applyBookAddress(a,'end')){if(remember)quickRemember(a);quickCancel();$('quickSearchDialog').close();$('end').focus();$('end').scrollIntoView({block:'center'});if(quickStorageNotice)setStatus(quickStorageNotice,true)}});target.append(button);
+}
+function quickRenderLocal(){
+ const q=addressKey($('quickSearchInput').value);for(const [id,rows]of [['quickFavoriteList',profile.addresses],['quickRecentList',quickRecents]]){const target=$(id);target.replaceChildren();const visible=rows.filter(a=>addressKey(a.name+' '+a.value).includes(q));for(const a of visible)quickPlaceButton(a,target);if(!visible.length){const p=document.createElement('p');p.className='note';p.textContent=rows.length?'Aucune adresse correspondante.':id==='quickFavoriteList'?'Aucune adresse favorite.':'Aucune adresse récente.';target.append(p)}}$('quickClearRecents').disabled=!quickRecents.length&&!quickStorageNotice;
+}
+function openQuickSearch(){
+ if(busy||guidance)return;quickCancel();readQuickRecents();$('quickSearchInput').value='';$('quickSearchStatus').textContent=quickStorageNotice;$('quickSearchResults').replaceChildren();$('quickPoiOptions').hidden=true;quickRenderLocal();$('quickSearchDialog').showModal();$('quickSearchInput').focus();
+}
+function openHomeSection(section){
+ if(busy)return;$('homeNotice').hidden=true;
+ if(section==='book'){openAddressBook();return}if(section==='profile'){openProfile();return}if(section==='road'){openRoadInfo();return}
+ if(['stations','rides'].includes(section)&&(!trip||$('stops').hidden)){$('homeNotice').hidden=false;$('homeNotice').textContent='Préparer le trajet pour choisir ses stations ou son covoiturage.';section='trip'}
+ if(section==='stations'){selectTab('stations');renderStationPreset()}
+ if(section==='rides')selectTab('rides');
+ const target=$(section==='stations'?'stationsTab':section==='rides'?'ridesTab':'tripHeading');target.focus({preventScroll:true});target.scrollIntoView({block:'start'});
+}
+function renderStationPreset(){
+ const v=profile.vehicles.find(v=>v.id===profile.activeVehicleId);$('stationPresetSummary').textContent=v?`${v.name||'Mon véhicule'} · ${v.fuel} · ${v.cons} L/100 km · ${v.liters} L à acheter · réservoir ${v.capacity==null?'non renseigné':v.capacity+' L'}`:'Enregistrer un véhicule dans le profil pour retrouver son réglage.';$('stationPreset').disabled=!v||busy;
+ for(const [to,from] of [['stationTemporaryFuel','fuel'],['stationTemporaryLiters','liters'],['stationTemporaryCons','cons']])$(to).value=$(from).value;
+}
+function applyStationSettings(v){
+ if(busy||guidance)return;for(const [id,key]of [['fuel','fuel'],['cons','cons'],['liters','liters']]){$(id).value=v[key];$(id).dispatchEvent(new Event('change',{bubbles:true}))}
+ $('stationPresetStatus').textContent='Réglages appliqués à la recherche. Profil conservé ; relancer la recherche des stations.';renderStationPreset();
+}
+function collectSectionInfo(title,details){
+ const heading=$(title);if(!heading||!details.length)return;const row=document.createElement('div');row.className='section-heading';heading.before(row);row.append(heading);const info=document.createElement('details');info.className='section-info';const summary=document.createElement('summary');summary.textContent='ⓘ';summary.setAttribute('aria-label','Informations : '+heading.textContent.trim());info.append(summary);for(const d of details){if(!d)continue;for(const child of [...d.children])if(child.tagName!=='SUMMARY')info.append(child);d.remove()}row.append(info);
+}
+function collectDropdownInfo(id){
+ const section=$(id),parts=[...section.querySelectorAll(':scope > details.explanation')].filter(d=>d.querySelector('summary')?.textContent.trim()==='ⓘ');if(!parts.length)return;
+ const heading=section.querySelector(':scope > summary'),dialog=document.createElement('dialog'),title=document.createElement('h2'),row=document.createElement('div'),close=document.createElement('button'),button=document.createElement('button');
+ dialog.id=id+'HelpDialog';title.id=id+'HelpTitle';title.textContent=heading.textContent.trim();dialog.setAttribute('aria-labelledby',title.id);row.className='dialog-heading';close.type='button';close.className='icon-btn';close.textContent='×';close.setAttribute('aria-label','Fermer les informations');close.addEventListener('click',()=>dialog.close());row.append(title,close);dialog.append(row);
+ for(const d of parts){for(const child of [...d.children])if(child.tagName!=='SUMMARY')dialog.append(child);d.remove()}
+ button.type='button';button.className='section-info-button';button.textContent='ⓘ';button.setAttribute('aria-label','Informations : '+title.textContent);button.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();dialog.showModal()});const wrap=document.createElement('div');wrap.className='dropdown-section';section.before(wrap);wrap.append(section,button);document.body.append(dialog);
+}
+function bindMapSearchHome(){
+ // One information control per section, beside its heading. Keep referenced help IDs intact.
+ collectSectionInfo('tripHeading',['swapTripHint','addressHint','optimizationNote','tripReadout'].map(id=>$(id)?.closest('details')).filter(Boolean));
+ collectSectionInfo('modeAccessTitle',[$('modeAccessHint').closest('details')]);
+ for(const id of ['routingOptions','routeSchedule'])collectDropdownInfo(id);
+ const preferenceTitle=$('profileDefaultMode').closest('section').querySelector('h3');preferenceTitle.id='profilePreferenceTitle';collectSectionInfo(preferenceTitle.id,[$('profileDefaultMode').closest('section').querySelector('.explanation')]);
+ collectSectionInfo('mapHeading',[$('mapTimeInfo').closest('details')]);
+ const quickInfo=$('quickSearchDialog').querySelector('.explanation');collectSectionInfo('quickSearchTitle',[quickInfo]);
+ $('homeSearch').addEventListener('click',openQuickSearch);
+ $('homeSection').addEventListener('change',e=>{openHomeSection(e.target.value);e.target.value=''});
+ $('quickPoiSearch').addEventListener('click',searchQuickPoi);$('quickPoiArea').addEventListener('change',()=>{quickCancel();$('quickSearchResults').replaceChildren();$('quickSearchStatus').textContent='Zone modifiée. Relancer volontairement la recherche.'});
+ $('quickBook').addEventListener('click',()=>{$('quickSearchDialog').close();openAddressBook()});
+ $('quickSearchDialog').addEventListener('close',quickCancel);
+ $('quickSearchInput').addEventListener('input',()=>{quickCancel();$('quickSearchResults').replaceChildren();$('quickSearchStatus').textContent='';quickRenderLocal()});
+ $('quickSearchCancel').addEventListener('click',()=>{quickCancel();$('quickSearchStatus').textContent='Recherche annulée.'});
+ $('quickClearRecents').addEventListener('click',()=>{try{localStorage.removeItem(QUICK_RECENTS_KEY);quickRecents=[];quickStorageNotice='';quickRenderLocal();$('quickSearchStatus').textContent='Adresses récentes effacées. Favoris conservés.'}catch{$('quickSearchStatus').textContent='Effacement impossible : stockage inaccessible.'}});
+ $('quickSearchForm').addEventListener('submit',async e=>{
+  e.preventDefault();if(busy||guidance)return;quickCancel();const query=$('quickSearchInput').value.trim();if(!query)return;
+  const job=quickJob=new AbortController(),current=()=>quickJob===job&&!job.signal.aborted&&$('quickSearchDialog').open;
+  $('quickSearchResults').replaceChildren();$('quickSearchStatus').textContent='Recherche du lieu…';$('quickSearchCancel').hidden=false;$('quickSearchForm').querySelector('button').disabled=true;
+  try{const p=await geocode(query,'end',current,job.signal);if(!current())return;const place=validateSavedPlace({...p,source:'ign',resolvedAt:new Date().toISOString()}),a={name:place.label.slice(0,80),value:place.label.slice(0,250),place};quickPlaceButton(a,$('quickSearchResults'),{remember:true});$('quickSearchStatus').textContent='Choisir ce lieu comme arrivée.'}
+  catch(err){if(current())$('quickSearchStatus').textContent=err.name==='AbortError'?'Recherche annulée.':err.message}
+  finally{if(current())quickCancel()}
+ });
+ for(const b of document.querySelectorAll('[data-quick-category]'))b.addEventListener('click',()=>{
+  quickCancel();if(b.dataset.quickCategory==='fuel'){$('quickSearchDialog').close();openHomeSection('stations');return}
+  quickPoiCategory=b.dataset.quickCategory;$('quickPoiOptions').hidden=false;$('quickSearchResults').replaceChildren();$('quickSearchStatus').textContent='Choisir la zone pour rechercher : '+QUICK_POI_CATEGORIES[quickPoiCategory].label+'.';$('quickPoiSearch').focus();
+ });
+ $('stationPreferences').addEventListener('toggle',()=>{if($('stationPreferences').open)renderStationPreset()});
+ $('stationPreset').addEventListener('click',()=>{const v=profile.vehicles.find(v=>v.id===profile.activeVehicleId);if(v)applyStationSettings(v)});
+ $('stationPresetEdit').addEventListener('click',()=>{openProfile();$('vehicleName').focus()});
+ $('stationTemporaryForm').addEventListener('submit',e=>{e.preventDefault();applyStationSettings({fuel:$('stationTemporaryFuel').value,liters:Number($('stationTemporaryLiters').value),cons:Number($('stationTemporaryCons').value)})});
+ $('guidanceFuelTemporary').addEventListener('click',()=>{$('guidanceFuelSettings').open=true;$('guidanceFuelType').focus()});
+ $('guidanceFuelPreset').addEventListener('click',()=>{const v=profile.vehicles.find(v=>v.id===profile.activeVehicleId);if(!v){$('guidanceFuelPresetNote').textContent='Aucun véhicule mémorisé. Le profil est accessible après la fin du guidage.';return}for(const [id,key]of [['guidanceFuelType','fuel'],['guidanceFuelLiters','liters'],['guidanceFuelCons','cons']]){$(id).value=v[key];$(id).dispatchEvent(new Event('change',{bubbles:true}))}$('guidanceFuelPresetNote').textContent=`${v.name||'Mon véhicule'} · réservoir ${v.capacity==null?'non renseigné':v.capacity+' L'}. Profil conservé ; autonomie actuelle à renseigner séparément.`;});
+ renderStationPreset();
+}
+
 bindGuidance();bindGuidanceFuel();bindGuidanceRange();loadPreparedTrips();loadSavedTransit();makeGrid();bind();bindSavedTransit();bindProfile();bindJournal();bindPreparedTrips();bindRides();bindMeetings();bindComparison();bindTransit();bindTransitCarbon();bindBikes();bindBikeTrip();bindCycle();bindSavedCycle();bindSavedShared();bindCycleJournal();bindSharedJournal();bindProspective();applyVehicle();updateRange();initPwa();bindSources();bindRoadChoices();bindMultiStops();bindMultiMap();bindMultiBudget();bindMultiAdoption();bindMultiTiming();bindMultiSharing();bindMultiOpening();bindMultiModes();bindPassengerView();
 $("stationDeparture").value=parisLocal(Date.now());refreshArrival();
 health("hJS","ok","JS ✓");
 setStatus("Moteur chargé. Prêt pour un trajet réel.","ok");
-initMap();bindCompactPreparation();
+initMap();bindCompactPreparation();bindMapSearchHome();
 window.addEventListener("unhandledrejection",e=>dbg("Unhandled",e.reason?.message||String(e.reason)));
 })();
 

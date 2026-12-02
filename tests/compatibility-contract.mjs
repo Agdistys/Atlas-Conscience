@@ -1,5 +1,12 @@
 // A bounded contract, shared by collection and publication: removing a case is not a pass.
 export const compatibilityRoadCases = [
+  "accueil carte : recherche visible, aides regroupées et contraste ambre noir",
+  "accueil recherche : favoris locaux, recherche volontaire et historique effaçable",
+  "stations réglages : profil, réservoir et changement ponctuel restent distincts",
+  "recherche rapide : zone explicite, eau déclarée, provenance et sauvegarde",
+  "recherche rapide : panne et quota ne deviennent pas absence de lieux",
+  "recherche rapide : réponse tardive ignorée après changement de zone",
+
   'guidage connecté : carnet filtrable, dossiers et lieu conservé sans calcul implicite',
   'guidage connecté : carnet vide, gestion existante et retour sans modification',
   'guidage connecté : changement de destination confirmé, GPS libéré et carnet accessible',
