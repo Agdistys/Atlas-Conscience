@@ -9135,6 +9135,7 @@ function collectDropdownInfo(id){
  button.type='button';button.className='section-info-button';button.textContent='ⓘ';button.setAttribute('aria-label','Informations : '+title.textContent);button.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();dialog.showModal()});const wrap=document.createElement('div');wrap.className='dropdown-section';section.before(wrap);wrap.append(section,button);document.body.append(dialog);
 }
 function bindMapSearchHome(){
+ const homeChrome=()=>document.documentElement.style.setProperty('--home-chrome-height',(document.querySelector('.topbar').getBoundingClientRect().height+document.querySelector('.bottom-nav').getBoundingClientRect().height)+'px'),homeSize=new ResizeObserver(homeChrome);for(const el of document.querySelectorAll('.topbar,.bottom-nav'))homeSize.observe(el);homeChrome();
  // One information control per section, beside its heading. Keep referenced help IDs intact.
  collectSectionInfo('tripHeading',['swapTripHint','addressHint','optimizationNote','tripReadout'].map(id=>$(id)?.closest('details')).filter(Boolean));
  collectSectionInfo('modeAccessTitle',[$('modeAccessHint').closest('details')]);
