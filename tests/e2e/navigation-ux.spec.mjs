@@ -1,3 +1,4 @@
+async function showGuidanceOptions(page){if(await page.locator('#guidanceMore').isHidden())await page.locator('#guidanceMoreButton').click()}
 import {preparationControl} from '../helpers/preparation-controls.mjs';
 import {test,expect} from '@playwright/test';
 import {fixture,open,begin,fix,start,watches} from '../helpers/navigation.mjs';
@@ -31,7 +32,7 @@ test('voix : choix local et débit essayés sans GPS ni voix distante',async({pa
  await open(page);await expect(page.locator('#guidanceVoiceSelect option')).toHaveCount(3);await page.locator('#guidanceVoiceSelect').selectOption('two');await page.locator('#guidanceVoiceRate').selectOption('1.1');await page.locator('#guidanceVoiceTest').click();expect(await page.evaluate(()=>gpsTest.spoken)).toEqual([{name:'Deux',rate:1.1,text:'Dans deux cents mètres, tournez à droite. Puis continuez tout droit.'}]);expect(await watches(page)).toBe(0);
 });
 test('voix : réglage en cours de guidage interrompt puis reprise volontaire',async({page})=>{
- await fixture(page);await begin(page);await fix(page,start);await page.locator('#guidanceSettings > summary').click();await page.locator('#guidanceVoiceRate').selectOption('0.9');await expect(page.locator('#guidanceStatus')).toContainText('pause pendant le réglage vocal');expect(await page.evaluate(()=>gpsTest.cleared)).toEqual([0]);expect(await watches(page)).toBe(1);await page.locator('#guidanceStart').click();expect(await watches(page)).toBe(2);
+ await fixture(page);await begin(page);await fix(page,start);await showGuidanceOptions(page);await page.locator('#guidanceSettings > summary').click();await page.locator('#guidanceVoiceRate').selectOption('0.9');await expect(page.locator('#guidanceStatus')).toContainText('pause pendant le réglage vocal');expect(await page.evaluate(()=>gpsTest.cleared)).toEqual([0]);expect(await watches(page)).toBe(1);await page.locator('#guidanceStart').click();expect(await watches(page)).toBe(2);
 });
 test('voix : unités prononcées et absence de la voix choisie sans substitution distante',async({page})=>{
  await fixture(page);await open(page);await page.locator('#guidanceVoiceSelect').selectOption('fr-FR|Locale');await page.locator('#guidanceVoice').check();await page.locator('#guidanceStart').click();await expect.poll(()=>watches(page)).toBe(1);await fix(page,start);expect(await page.evaluate(()=>gpsTest.spoken[0].text)).toMatch(/^Dans 390 mètres, /);

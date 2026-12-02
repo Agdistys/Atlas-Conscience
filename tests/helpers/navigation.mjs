@@ -1,3 +1,4 @@
+async function showGuidanceOptions(page){if(await page.locator('#guidanceMore').isHidden())await page.locator('#guidanceMoreButton').click()}
 import {expect} from '@playwright/test';
 import {mockDragonRoute,geocodingPattern,addressFeature,placesResponse} from './dragonroute.mjs';
 export const start=[5,45],end=[5.005,45.005];
@@ -32,7 +33,7 @@ export async function fixture(page,{ign=false,leaflet=false}={}){
  const before=await page.evaluate(()=>({storage:JSON.stringify({...localStorage}),route:navTest.route()}));
  return {calls,errors,control,before};
 }
-export async function open(page,{settings=true}={}){await page.locator('#guidanceOpen').click();await expect(page.locator('#guidanceDialog')).toBeVisible();if(settings)await page.locator('#guidanceSettings > summary').click()}
+export async function open(page,{settings=true}={}){await page.locator('#guidanceOpen').click();await expect(page.locator('#guidanceDialog')).toBeVisible();if(settings){await showGuidanceOptions(page);await page.locator('#guidanceSettings > summary').click()}}
 export async function begin(page){await open(page,{settings:false});await page.locator('#guidanceStart').click();await expect.poll(()=>page.evaluate(()=>gpsTest.watches.length)).toBe(1)}
 export async function fix(page,p=start,{seconds=0,accuracy=5,watch=null,timestamp=null}={}){
  if(seconds)await page.clock.setFixedTime(new Date(Date.parse('2026-09-17T10:00:00Z')+seconds*1000));

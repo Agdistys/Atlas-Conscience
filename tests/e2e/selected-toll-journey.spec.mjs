@@ -1,3 +1,4 @@
+async function showGuidanceOptions(page){if(await page.locator('#guidanceMore').isHidden())await page.locator('#guidanceMoreButton').click()}
 import {test,expect} from '@playwright/test';
 import {setupSelectedTollApp as setup} from '../helpers/selected-toll-app.mjs';
 import {points,time,network,rawRoute} from '../helpers/selected-tolls.mjs';
@@ -61,11 +62,11 @@ test('selected journey: saved portion station autonomy interruptions and final a
  const prepared=await page.evaluate(()=>tollTest.snapshot().trip),stop=await page.evaluate(()=>tollTest.snapshot().stop);await selectedBegin(page);await tick(page,0,1);await tick(page,1,10);await tick(page,1,13);await terminal(page,'stop');
  const reached=await page.evaluate(()=>tollTest.snapshot().nav),count=h.requests.length,gets=await page.evaluate(()=>gpsTest.gets);
  // An interrupted draft at the station must neither lose the reached leg nor declare a fill-up.
- await page.locator('#guidanceRangeOpen').click();await page.locator('#guidanceRangeAmount').fill('999');await background(page);await expect(page.locator('#guidanceRangeDialog')).toBeHidden();await terminal(page,'stop');await background(page);await terminal(page,'stop');
+ await showGuidanceOptions(page);await page.locator('#guidanceRangeOpen').click();await page.locator('#guidanceRangeAmount').fill('999');await background(page);await expect(page.locator('#guidanceRangeDialog')).toBeHidden();await terminal(page,'stop');await background(page);await terminal(page,'stop');
  expect(await page.evaluate(()=>gpsTest.gets)).toBe(gets);await expect(page.locator('#guidanceRangeStatus')).toHaveText('Autonomie inconnue.');
  expect(await page.evaluate(()=>tollTest.snapshot().nav.leg)).toBe(reached.leg);expect(await page.evaluate(()=>tollTest.snapshot().nav.progress)).toBe(reached.progress);
  await tick(page,2,16,0);await terminal(page,'stop');expect(h.requests.length).toBe(count);expect(await page.evaluate(()=>gpsTest.callbacks.length)).toBe(1);
- await page.locator('#guidanceRangeOpen').click();await expect(page.locator('#guidanceRangeAmount')).toHaveValue('');await page.locator('#guidanceRangeAmount').fill('300');await page.locator('#guidanceRangeCons').fill('5');await page.locator('#guidanceRangeReserve').fill('30');await page.evaluate(p=>gpsTest.point=p,points[1]);await page.locator('#guidanceRangeSave').click();await expect(page.locator('#guidanceRangeDialog')).toBeHidden();
+ await showGuidanceOptions(page);await page.locator('#guidanceRangeOpen').click();await expect(page.locator('#guidanceRangeAmount')).toHaveValue('');await page.locator('#guidanceRangeAmount').fill('300');await page.locator('#guidanceRangeCons').fill('5');await page.locator('#guidanceRangeReserve').fill('30');await page.evaluate(p=>gpsTest.point=p,points[1]);await page.locator('#guidanceRangeSave').click();await expect(page.locator('#guidanceRangeDialog')).toBeHidden();
  await tick(page,1,17);await expect(page.locator('#guidanceRangeStatus')).toContainText('300,0 km');await expect(page.locator('#guidanceToll')).toHaveAttribute('data-phase','before');
  for(let i=2;i<=7;i++)await tick(page,i,17+(i-1)*8);await expect(page.locator('#guidanceToll')).toHaveAttribute('data-phase','after');await tick(page,8,73);await tick(page,8,76);await finish(page,info);
  expect(await page.evaluate(()=>tollTest.snapshot().trip)).toEqual(prepared);expect(await page.evaluate(()=>tollTest.snapshot().stop)).toEqual(stop);expect(await page.evaluate(()=>JSON.stringify({...localStorage}))).toBe(storage);expect(h.errors).toEqual([]);

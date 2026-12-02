@@ -1,3 +1,4 @@
+async function showGuidanceOptions(page){if(await page.locator('#guidanceMore').isHidden())await page.locator('#guidanceMoreButton').click()}
 import {test,expect} from '@playwright/test';
 import {fixture,begin,fix,start,end,watches} from '../helpers/navigation.mjs';
 
@@ -39,7 +40,7 @@ for(const kind of ['GPS indisponible','délai GPS dépassé','position périmée
 }
 
 for(const kind of ['perte GPS','pause volontaire'])test('continuité GPS : annonce reprise une seule fois après '+kind,async({page})=>{
- const ctx=await fixture(page);await page.locator('#guidanceOpen').click();await page.locator('#guidanceSettings > summary').click();await page.locator('#guidanceVoice').check();await page.locator('#guidanceStart').click();await expect.poll(()=>watches(page)).toBe(1);
+ const ctx=await fixture(page);await page.locator('#guidanceOpen').click();await showGuidanceOptions(page);await page.locator('#guidanceSettings > summary').click();await page.locator('#guidanceVoice').check();await page.locator('#guidanceStart').click();await expect.poll(()=>watches(page)).toBe(1);
  await fix(page,start);expect(await page.evaluate(()=>gpsTest.spoken.length)).toBe(1);
  if(kind==='perte GPS')await page.evaluate(()=>gpsTest.callbacks.at(-1).fail({code:2}));
  else{await page.locator('#guidancePause').click();await page.locator('#guidanceStart').click();await expect.poll(()=>watches(page)).toBe(2);}

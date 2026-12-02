@@ -367,3 +367,15 @@ html[data-map-theme=night] .leaflet-control-attribution{background:#18181de8!imp
 
 /* Guided search: current criteria stay readable while fields are folded. */
 .guidance-fuel-settings{margin-block:12px;border-block:1px solid var(--line)}.guidance-fuel-settings>summary{min-height:52px;padding:10px 6px;cursor:pointer;color:var(--gold);overflow-wrap:anywhere}.guidance-fuel-settings>summary span{font-weight:600}.guidance-fuel-settings>summary small{display:block;margin-top:4px;color:var(--text);font-size:.85rem}.guidance-fuel-settings>summary:focus-visible,#guidanceFuelResultsTitle:focus{outline:2px solid var(--gold);outline-offset:2px}.guidance-fuel-settings[open]>summary{border-bottom:1px solid var(--line)}.guidance-fuel-results-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.guidance-fuel-results-heading h3{margin:12px 0}#guidanceFuelResultsTitle,.guidance-fuel-settings>summary{scroll-margin-top:120px}#guidanceFuelForm>.primary{margin-top:12px;width:100%}#guidanceFuelResultsLink{width:100%}
+
+/* Connected guidance: four primary controls, supporting actions on request. */
+.trip-shortcuts{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.trip-shortcuts button{min-height:44px;margin:0}
+.guidance-map-wrap{position:relative;min-height:0}.guidance-map-wrap #guidanceFollow{position:absolute;right:10px;bottom:12px;z-index:500;min-height:48px;background:var(--panel)}
+.guidance-primary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px;align-items:stretch}
+.guidance-primary>button,.guidance-primary .guidance-actions button,.guidance-primary .guidance-voice{min-width:0;min-height:54px;margin:0;padding:8px 4px;font-size:.88rem;line-height:1.35;overflow-wrap:anywhere;white-space:normal}
+.guidance-primary .guidance-actions{display:flex;flex-direction:column;margin:0;gap:4px}.guidance-primary .guidance-actions button{width:100%;flex:1}
+.guidance-primary .guidance-voice{display:flex;flex-direction:column;justify-content:center;gap:2px;border:1px solid var(--line);border-radius:8px}.guidance-primary .guidance-voice input{width:20px;height:20px;margin:0}
+#guidanceMore{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}.guidance-trip-stats{margin-top:8px}.guidance-trip-stats #guidanceArrival{font-size:1.35rem;flex-basis:100%}.guidance-trip-stats small{font-size:.75rem}
+.address-book-choice{display:flex;flex-direction:column;align-items:flex-start;gap:5px;width:100%;text-align:left;margin:10px 0;overflow-wrap:anywhere;min-height:60px}.address-book-choice small{color:var(--muted)}
+.road-info-links{display:grid;gap:14px}.road-info-links a{display:block;padding:14px;border:1px solid var(--line);border-radius:8px;min-height:48px}
+@media(max-width:600px){.guidance-dialog .guidance-map-wrap{flex:1 0 260px;min-height:260px;display:flex;flex-direction:column}.guidance-dialog .guidance-map-wrap .guidance-map{flex:1;min-height:260px;height:100%}.guidance-dialog .guidance-primary{flex-shrink:0}}

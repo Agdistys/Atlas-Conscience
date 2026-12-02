@@ -1,5 +1,12 @@
 // A bounded contract, shared by collection and publication: removing a case is not a pass.
 export const compatibilityRoadCases = [
+  'guidage connecté : carnet filtrable, dossiers et lieu conservé sans calcul implicite',
+  'guidage connecté : carnet vide, gestion existante et retour sans modification',
+  'guidage connecté : changement de destination confirmé, GPS libéré et carnet accessible',
+  'guidage connecté : recherche de destination retrouve le champ existant',
+  'guidage connecté : arrivée après minuit et retrait sur GPS incertain',
+  'guidage connecté : informations officielles distinctes des alertes automatiques',
+
   'continuité GPS : annonce reprise une seule fois après perte GPS',
   'continuité GPS : annonce reprise une seule fois après pause volontaire',
   'continuité GPS : arrivée reconfirmée après GPS indisponible',
