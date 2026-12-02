@@ -1904,6 +1904,40 @@ function renderSaved(){
   $("savedAddresses").innerHTML=profile.addresses.length?profile.addresses.filter(a=>addressInFolder(a)).map(a=>`<div class="saved-row"><strong>${escapeHtml(a.name)}</strong><small>${escapeHtml(profile.folders.find(f=>f.id===a.folderId)?.name||"Sans dossier")}</small><p>${escapeHtml(a.value)}</p><p>${a.place?`Lieu mémorisé : ${escapeHtml(placeDescription(a.place))}`:temporaryAddress(a.value)?"Adresse GPS temporaire à remplacer.":"Lieu à rechercher lors du trajet."}</p><div class="dialog-actions"><button class="ghost" data-address-start="${escapeHtml(a.id)}">Départ</button><button class="ghost" data-address-end="${escapeHtml(a.id)}">Arrivée</button>${a.stationId?`<button class="ghost" data-address-station="${escapeHtml(a.stationId)}">Fiche station</button>`:""}<button class="ghost" data-address-edit="${escapeHtml(a.id)}">Modifier</button><button class="ghost" data-address-remove="${escapeHtml(a.id)}">Supprimer</button></div></div>`).join(""):"<p class=note>Aucune adresse enregistrée.</p>";
   $("savedStations").innerHTML=profile.stations.length?profile.stations.map(s=>`<div class="saved-row"><strong>${escapeHtml(s.city||"Station")}</strong><p>${escapeHtml(s.address)}</p><div class="dialog-actions"><button class="ghost" data-favorite-open="${escapeHtml(s.id)}">Voir la station</button><button class="ghost" data-favorite-remove="${escapeHtml(s.id)}">Retirer</button></div></div>`).join(""):"<p class=note>Aucune station enregistrée.</p>";
 }
+
+function applyBookAddress(a,input){
+ if(busy||guidance||!['start','end'].includes(input)||temporaryAddress(a.value))return false;
+ $(input).value=a.value;clearRememberedInput(input);
+ if(a.place){favoriteInputs[input]={value:a.value,place:structuredClone(a.place)};rememberedInputs[input]=structuredClone(favoriteInputs[input]);$(input+'PlaceNote').textContent='Lieu mémorisé : '+placeDescription(a.place)+'.';$(input+'PlaceNote').hidden=false}
+ clearResults();if(input==='start')resetRange();setStatus('Adresse choisie. Trajet à recalculer.');return true;
+}
+function renderAddressBook(){
+ const query=$('addressBookSearch').value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('fr').trim(),folder=$('addressBookFolder').value;
+ const rows=profile.addresses.filter(a=>(folder==='all'||(a.folderId||'')===folder)&&[a.name,a.value].join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('fr').includes(query));
+ $('addressBookList').replaceChildren();
+ for(const a of rows){const button=document.createElement('button');button.type='button';button.className='ghost address-book-choice';button.dataset.bookId=a.id;
+ const name=document.createElement('strong'),value=document.createElement('span'),tag=document.createElement('small');name.textContent=a.name;value.textContent=a.value;tag.textContent=profile.folders.find(f=>f.id===a.folderId)?.name||'Sans dossier';button.append(name,value,tag);button.disabled=temporaryAddress(a.value);$('addressBookList').append(button)}
+ $('addressBookStatus').textContent=!profile.addresses.length?'Aucune adresse enregistrée. Ajouter une adresse ou enregistrer une station.':rows.length?rows.length+' adresse'+(rows.length>1?'s':''):'Aucune adresse ne correspond à la recherche.';
+}
+function openAddressBook(){
+ if(busy||guidance)return;
+ $('addressBookSearch').value='';$('addressBookTarget').value='end';$('addressBookFolder').replaceChildren(new Option('Tous les dossiers','all'),new Option('Sans dossier',''),...profile.folders.map(f=>new Option(f.name,f.id)));
+ renderAddressBook();$('addressBookDialog').showModal();$('addressBookSearch').focus();
+}
+function guidanceMore(open){$('guidanceMore').hidden=!open;$('guidanceMoreButton').setAttribute('aria-expanded',String(open))}
+function openRoadInfo(){if(busy)return;$('roadInfoDialog').showModal()}
+function bindConnectedGuidance(){
+ $('addressBookBtn').addEventListener('click',openAddressBook);
+ $('addressBookSearch').addEventListener('input',renderAddressBook);$('addressBookFolder').addEventListener('change',renderAddressBook);
+ $('addressBookList').addEventListener('click',e=>{const b=e.target.closest('[data-book-id]'),a=profile.addresses.find(a=>a.id===b?.dataset.bookId),input=$('addressBookTarget').value;if(a&&applyBookAddress(a,input)){$('addressBookDialog').close();$(input).focus()}});
+ $('addressBookManage').addEventListener('click',()=>{$('addressBookDialog').close();openProfile();$('addressName').focus()});
+ for(const id of ['roadInfoBtn','guidanceRoadInfo'])$(id).addEventListener('click',openRoadInfo);
+ $('guidanceMoreButton').addEventListener('click',()=>{guidanceMore($('guidanceMore').hidden);if(!$('guidanceMore').hidden)$('guidanceMore').scrollIntoView({block:'nearest'})});
+ let destinationTarget='search';
+ for(const [id,target] of [['guidanceDestination','search'],['guidanceBook','book']])$(id).addEventListener('click',()=>{destinationTarget=target;$('guidanceDestinationDialog').showModal()});
+ $('guidanceDestinationConfirm').addEventListener('click',()=>{$('guidanceDestinationDialog').close();guidanceClose();if(destinationTarget==='book')openAddressBook();else{$('end').scrollIntoView({block:'center'});$('end').focus();$('end').select()}});
+}
+
 function openProfile(){
   if(busy)return;
   $("profileMessage").textContent=storageNotice;
@@ -6213,7 +6247,7 @@ function clearResults(){
 function lock(value){
   if(value)cancelGps();
   busy=value;$("mapStationsBtn").disabled=value;
-  $("profileBtn").disabled=value;$("preparedBtn").disabled=value;
+  $("profileBtn").disabled=value;$("addressBookBtn").disabled=value;$("roadInfoBtn").disabled=value;$("preparedBtn").disabled=value;
   document.querySelectorAll('#sheet input,#sheet select,#sheet button').forEach(el=>el.disabled=value);
   if(!value){updateVehicleRouting();updateRange();updateBudget();updateResumePreparation()}
   updateStationPagination();updateStationListLink();updateMapNavigation();
@@ -6740,9 +6774,7 @@ function bindProfile(){
     for(const [key,input] of [['addressStart','start'],['addressEnd','end']])if(button.dataset[key]){
       const a=profile.addresses.find(a=>a.id===button.dataset[key]);if(!a)return;
       if(temporaryAddress(a.value)){$('profileMessage').textContent='Cette adresse GPS temporaire doit être remplacée par une adresse fixe.';return}
-      $(input).value=a.value;clearRememberedInput(input);
-      if(a.place){favoriteInputs[input]={value:a.value,place:structuredClone(a.place)};rememberedInputs[input]=structuredClone(favoriteInputs[input]);$(input+'PlaceNote').textContent='Lieu mémorisé : '+placeDescription(a.place)+'.';$(input+'PlaceNote').hidden=false}
-      clearResults();if(input==='start')resetRange();setStatus('Adresse choisie. Trajet à recalculer.');$('profileDialog').close();$(input).focus();return;
+      applyBookAddress(a,input);$('profileDialog').close();$(input).focus();return;
     }
     if(button.dataset.addressStation){$('profileDialog').close();openStation(button.dataset.addressStation);return}
     if(button.dataset.addressEdit){const a=profile.addresses.find(a=>a.id===button.dataset.addressEdit);if(a){invalidateAddressDraft();$('addressId').value=a.id;$('addressName').value=a.name;$('addressValue').value=a.value;$('addressFolder').value=a.folderId||'';addressStationId=a.stationId||null;addressDraft=a.place?{value:a.value,place:structuredClone(a.place)}:null;updateAddressDraft();$('cancelAddressEdit').hidden=false;$('addressName').focus()}}
@@ -8585,7 +8617,7 @@ function guidancePause(message='Guidage en pause. Reprendre à l’arrêt.'){
 function guidanceMapDraw(g,fit=false){
  if(!g.model)return;const points=g.model.points.map(p=>[p[1],p[0]]);
  if(window.L){try{
-  if(!g.map){$('guidanceMap').hidden=false;$('guidanceFallback').hidden=true;g.map=L.map('guidanceMap',{zoomControl:true}).setView(points[0],15);L.tileLayer(C.tileUrl,{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(g.map);g.map.on('dragstart',()=>{g.follow=false;$('guidanceFollow').setAttribute('aria-pressed','false')});g.observer=new ResizeObserver(()=>g.map?.invalidateSize());g.observer.observe($('guidanceMap'));}
+  if(!g.map){$('guidanceMap').hidden=false;$('guidanceFallback').hidden=true;g.map=L.map('guidanceMap',{zoomControl:true}).setView(points[0],15);L.tileLayer(C.tileUrl,{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(g.map);g.map.on('dragstart',()=>{g.follow=false;$('guidanceFollow').hidden=false;$('guidanceFollow').setAttribute('aria-pressed','false')});g.observer=new ResizeObserver(()=>g.map?.invalidateSize());g.observer.observe($('guidanceMap'));}
   if(fit||!g.line){
    if(g.outline)g.map.removeLayer(g.outline);if(g.line)g.map.removeLayer(g.line);if(g.tollLayer)g.map.removeLayer(g.tollLayer);
    g.outline=L.polyline(points,{color:'#fff',weight:11,opacity:1}).addTo(g.map);g.line=L.polyline(points,{color:'#0758d9',weight:7,opacity:1}).addTo(g.map);g.tollLayer=L.layerGroup().addTo(g.map);
@@ -8610,7 +8642,7 @@ function guidanceRender(g){
  $('guidanceStart').textContent=g.model?'▶ Reprendre':'▶ Démarrer';
  $('guidancePause').hidden=g.paused;$('guidanceContinue').hidden=s?.status!=='stop';$('guidanceContinue').disabled=g.loading||g.invalid;
  $('guidanceRecalculate').hidden=g.paused||!s||!(g.recalculateFailed||['offroute','recalculation-error'].includes(s.status));$('guidanceRecalculate').disabled=g.loading;
- $('guidanceFollow').hidden=!g.model;$('guidanceFollow').setAttribute('aria-pressed',String(g.follow));
+ $('guidanceFollow').hidden=!g.model||g.follow;$('guidanceFollow').setAttribute('aria-pressed',String(g.follow));
  const next=!g.paused&&!g.loading&&s?.status==='active'?s.next:null;
  $('guidanceDistance').textContent=next?(next.distance<20?'À proximité':next.distance<1000?'Dans '+Math.round(next.distance/10)*10+' m':'Dans '+fmt(next.distance/1000,1)+' km'):'';
  $('guidanceInstruction').textContent=next?next.text:g.loading?'Préparation des indications…':s?.status==='arrived'?'Arrivée':s?.status==='stop'?'Arrêt à l’étape':g.paused?(g.model?'Guidage en pause':'Prêt à partir'):'Recherche GPS…';
@@ -8620,6 +8652,7 @@ function guidanceRender(g){
  $('guidanceArrow').textContent=step?guidanceSymbol(step):g.loading?'…':s?.status==='arrived'?'⚑':s?.status==='stop'?'⏸':g.paused&&g.model?'⏸':'⌖';
  $('guidanceStatus').dataset.quiet=String(s?.status==='active'&&!g.paused&&!g.loading);
  $('guidanceTripStats').hidden=!next||!Number.isFinite(s.remaining)||!Number.isFinite(s.seconds);
+ $('guidanceArrival').textContent=next&&Number.isFinite(s.seconds)?'Arrivée '+new Date(Date.now()+s.seconds*1000).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'';
  $('guidanceMinutes').textContent=next&&Number.isFinite(s.seconds)?Math.ceil(s.seconds/60)+' min':'';
  $('guidanceKilometers').textContent=next&&Number.isFinite(s.remaining)?fmt(s.remaining/1000,1)+' km':'';
  $('guidanceGps').textContent=s?.last?'Dernière position : '+new Date(s.last.at).toLocaleTimeString('fr-FR')+' · précision annoncée ±'+Math.ceil(s.last.accuracy)+' m.':'';
@@ -8643,7 +8676,7 @@ function guidanceWatch(g){
 async function guidanceStart(){
  const g=guidance;if(!g||g.loading||!guidanceCurrent(g)||['stop','arrived'].includes(g.state?.status))return;
  if(g.fuel||g.rangeJob||$('guidanceRangeDialog').open)return;if(g.model){guidanceWatch(g);return}const controller=new AbortController(),epoch=++g.epoch;g.controller=controller;g.loading=true;g.auto=true;guidanceRender(g);
- try{const data=await guidanceFetch(g,g.nodes,g.owner.route,controller.signal);if(!guidanceCurrent(g)||g.epoch!==epoch)return;Object.assign(g,data);g.spoken=null;$('guidanceSettings').open=false;guidanceStepsRender(g);g.loading=false;guidanceMapDraw(g,true);guidanceWatch(g);}
+ try{const data=await guidanceFetch(g,g.nodes,g.owner.route,controller.signal);if(!guidanceCurrent(g)||g.epoch!==epoch)return;Object.assign(g,data);g.spoken=null;guidanceMore(false);$('guidanceSettings').open=false;guidanceStepsRender(g);g.loading=false;guidanceMapDraw(g,true);guidanceWatch(g);}
  catch(e){if(guidance===g&&g.epoch===epoch){g.state={status:'error',message:e.message};g.paused=true;}}
  finally{if(guidance===g&&g.epoch===epoch){g.loading=false;g.controller=null;guidanceRender(g);}}
 }
@@ -8657,13 +8690,14 @@ async function guidanceRecalculate(){
  finally{if(guidance===g&&g.epoch===epoch){g.loading=false;g.controller=null;guidanceRender(g);}}
 }
 function guidanceClose(){
+ for(const id of ['guidanceDestinationDialog','roadInfoDialog'])if($(id).open)$(id).close();
  guidanceRangeClose(false);guidanceFuelClose(false);const g=guidance;if(!g)return;guidance=null;g.epoch++;g.controller?.abort();guidanceReleaseWatch(g);clearInterval(g.timer);g.observer?.disconnect();g.map?.remove();
  $('guidanceMap').hidden=true;$('guidanceFallback').hidden=true;$('guidanceFallback').replaceChildren();$('guidanceSteps').replaceChildren();if($('guidanceDialog').open)$('guidanceDialog').close();const target=g.trigger?.isConnected?g.trigger:$('guidanceOpen');target.focus({preventScroll:true});
 }
 function guidanceOpen(){
  if(busy||guidance)return;let owner;try{owner=guidanceOwner()}catch{return}
  const g=guidance={tollRevision:crypto.randomUUID(),tollProgress:null,trigger:document.activeElement,owner,nodes:structuredClone(owner.nodes),binding:guidanceBinding(),model:null,paused:true,watch:null,watchEpoch:0,wakeEpoch:0,epoch:0,follow:true,loading:false,invalid:false,lastRecalculate:-Infinity,recalculateFailed:false,map:null,wake:null,state:null};
- $('guidanceSettings').open=false;$('guidanceInfo').open=false;$('guidanceVoice').checked=false;$('guidanceAwake').checked=true;$('guidanceSummary').textContent=owner.label+' · '+routingLabel(owner.routing);
+ guidanceMore(false);$('guidanceSettings').open=false;$('guidanceInfo').open=false;$('guidanceVoice').checked=false;$('guidanceAwake').checked=true;$('guidanceSummary').textContent=owner.label+' · '+routingLabel(owner.routing);
  guidanceVoiceControls();$('guidanceDialog').showModal();guidanceRender(g);$('guidanceStart').focus();
  g.timer=setInterval(()=>{if(guidance!==g)return;
   if(g.range?.status==='current'&&(Date.now()<g.range.declaredAt||Date.now()-g.range.updatedAt>15000)){guidanceRangeInvalidate(g,'Position ou horloge devenue incertaine.');guidanceRangeRender(g)}
@@ -8675,6 +8709,7 @@ if(!guidanceCurrent(g)&&!g.invalid){g.invalid=true;guidancePause('Trajet ou para
  },1000);
 }
 function bindGuidance(){
+ bindConnectedGuidance();
  $('guidanceOpen').addEventListener('click',guidanceOpen);$('guidanceClose').addEventListener('click',guidanceClose);$('guidanceStop').addEventListener('click',guidanceClose);
  $('guidanceDialog').addEventListener('cancel',e=>{e.preventDefault();guidanceClose()});$('guidanceDialog').addEventListener('close',()=>{if(!$('guidanceDialog').open)guidanceClose()});
  $('guidanceStart').addEventListener('click',guidanceStart);$('guidancePause').addEventListener('click',()=>guidancePause());$('guidanceRecalculate').addEventListener('click',guidanceRecalculate);
@@ -8898,7 +8933,7 @@ function bindBottomNavigation(){
  const resize=new ResizeObserver(()=>document.documentElement.style.setProperty('--bottom-nav-height',Math.ceil(nav.getBoundingClientRect().height)+'px'));resize.observe(nav);
  $('tripsTab').addEventListener('click',()=>{const target=$('sheet').hidden?$('multiActiveBody'):$('tripHeading');target.setAttribute('tabindex','-1');target.scrollIntoView({block:'start'});target.focus({preventScroll:true})});
  $('settingsRoute').addEventListener('click',()=>{$('sourcesDialog').close();focusStationField($('routeVehicle').closest('[hidden]')?'walkMode':'routeVehicle')});
- $('settingsVoice').addEventListener('click',()=>{if(busy||$('guidanceOpen').hidden)return;$('sourcesDialog').close();$('sourcesBtn').focus();guidanceOpen();$('guidanceSettings').open=true;$('guidanceVoiceSelect').focus()});
+ $('settingsVoice').addEventListener('click',()=>{if(busy||$('guidanceOpen').hidden)return;$('sourcesDialog').close();$('sourcesBtn').focus();guidanceOpen();guidanceMore(true);$('guidanceSettings').open=true;$('guidanceVoiceSelect').focus()});
  $('findAlternativesBtn').addEventListener('click',()=>{openRoadChoices();if($('roadCompareDialog').open)calculateRoadChoices()});sync();
 }
 bindBottomNavigation();

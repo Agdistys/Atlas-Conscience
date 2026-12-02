@@ -45,6 +45,7 @@
         <p id="connectionNotice" class="app-notice" role="status" hidden></p>
         <p id="pwaUpdateNotice" class="app-notice" role="status" hidden></p>
         <h1 id="tripHeading" tabindex="-1">Mon trajet</h1>
+        <div class="trip-shortcuts"><button id="addressBookBtn" type="button" class="ghost">📓 Adresses</button><button id="roadInfoBtn" type="button" class="ghost">⚠️ Infos route</button></div>
         <section id="tripValidation" class="trip-validation" aria-labelledby="tripValidationHeading" hidden>
           <h2 id="tripValidationHeading">À corriger avant le calcul</h2>
           <p>Choisir une erreur pour rejoindre le champ concerné, puis relancer la recherche.</p>
@@ -392,7 +393,7 @@
         <p id="installHelp" class="note">L’installation dépend du navigateur. Si aucun bouton Installer n’est proposé, consulter son menu d’installation ou d’ajout à l’écran d’accueil.</p>
         <button id="checkUpdateBtn" class="ghost" type="button" hidden>Vérifier les mises à jour</button>
       </details>
-      <footer>Prototype · DGCCRF · © OpenStreetMap · Adresses et lieux : <a href="https://cartes.gouv.fr/aide/fr/guides-utilisateur/utiliser-les-services-de-la-geoplateforme/geocodage/" target="_blank" rel="noopener noreferrer">IGN · BAN / BD TOPO · Licence Ouverte 2.0</a> · <span id="routingAttribution">OSRM</span><p>Version d'essai · PR 6 · dfec0ee · <a href="./rapport/inspection.html">Rapport d'inspection</a></p></footer>
+      <footer>Prototype · DGCCRF · © OpenStreetMap · Adresses et lieux : <a href="https://cartes.gouv.fr/aide/fr/guides-utilisateur/utiliser-les-services-de-la-geoplateforme/geocodage/" target="_blank" rel="noopener noreferrer">IGN · BAN / BD TOPO · Licence Ouverte 2.0</a> · <span id="routingAttribution">OSRM</span><p>Version d'essai · PR 6 · 14e0628 · <a href="./rapport/inspection.html">Rapport d'inspection</a></p></footer>
     </section>
   </main>
   <nav id="bottomNav" class="bottom-nav" aria-label="Navigation principale">
@@ -481,24 +482,33 @@
  <div class="guidance-instruction"><span id="guidanceArrow" class="guidance-arrow" aria-hidden="true">⌖</span><div><p id="guidanceDistance"></p><h3 id="guidanceInstruction">Prêt à partir</h3></div></div>
  <p id="guidanceStatus" class="app-notice" role="status">Le GPS n’est pas activé.</p>
  <div id="guidanceToll" class="guidance-toll" aria-label="Portion payante du trajet" hidden><strong id="guidanceTollTitle"></strong><span id="guidanceTollDistance"></span></div>
+ <div class="guidance-map-wrap">
+ <button id="guidanceFollow" class="ghost" type="button" aria-pressed="true" hidden>⌖ Recentrer</button>
  <div id="guidanceMap" class="guidance-map" aria-label="Carte du trajet guidé" hidden></div>
  <div id="guidanceFallback" class="guidance-map" hidden></div>
- <div id="guidanceTripStats" class="guidance-trip-stats" hidden><strong id="guidanceMinutes"></strong><span id="guidanceKilometers"></span><small>Estimations · hors trafic</small></div>
+ </div>
+ <div id="guidanceTripStats" class="guidance-trip-stats" hidden><strong id="guidanceArrival" aria-label="Arrivée estimée"></strong><strong id="guidanceMinutes"></strong><span id="guidanceKilometers"></span><small>Estimations · hors trafic</small></div>
  <p id="guidanceRangeAlert" class="app-notice" role="status" hidden></p>
- <div class="dialog-actions guidance-actions">
+ <div class="guidance-primary">
+ <div class="guidance-actions">
   <button id="guidanceStart" class="primary" type="button">▶ Démarrer</button>
   <button id="guidancePause" class="ghost" type="button" hidden>⏸ Pause</button>
   <button id="guidanceRecalculate" class="primary" type="button" hidden>↻ Recalculer</button>
   <button id="guidanceContinue" class="primary" type="button" hidden>▶ Repartir</button>
+ </div>
+ <label class="guidance-voice"><input id="guidanceVoice" type="checkbox"><span>🔊 Son</span></label>
+ <button id="guidanceFuelOpen" class="ghost" type="button" hidden>⛽ Station</button>
+ <button id="guidanceMoreButton" class="ghost" type="button" aria-expanded="false" aria-controls="guidanceMore">••• Plus</button>
+ </div>
+ <p id="guidanceAudioAlert" class="app-notice" role="status" hidden></p>
+ <div id="guidanceMore" hidden>
+ <div class="guidance-tools">
+  <button id="guidanceRangeOpen" class="ghost" type="button" hidden>⛽ Autonomie</button>
+  <button id="guidanceDestination" class="ghost" type="button">🔎 Destination</button>
+  <button id="guidanceBook" class="ghost" type="button">📓 Adresses</button>
+  <button id="guidanceRoadInfo" class="ghost" type="button">⚠️ Infos route</button>
   <button id="guidanceStop" class="ghost" type="button">■ Terminer</button>
  </div>
- <div class="guidance-tools">
-  <button id="guidanceFuelOpen" class="ghost" type="button" hidden>⛽ Station</button>
-  <button id="guidanceFollow" class="ghost" type="button" aria-pressed="true" hidden>⌖ Recentrer</button>
-  <button id="guidanceRangeOpen" class="ghost" type="button" hidden>⛽ Autonomie</button>
- </div>
- <div class="guidance-quick"><label class="guidance-voice"><input id="guidanceVoice" type="checkbox"> 🔊 Voix</label><span class="note">Garder l’application ouverte</span></div>
- <p id="guidanceAudioAlert" class="app-notice" role="status" hidden></p>
  <div class="guidance-disclosures">
  <details id="guidanceInfo"><summary>ⓘ Informations</summary>
  <p id="guidanceSummary"></p><div id="guidanceSetup">
@@ -524,8 +534,30 @@
  </details>
 
  </div>
+ </div>
 </dialog>
 
+
+
+<dialog id="addressBookDialog" aria-labelledby="addressBookTitle">
+ <div class="dialog-heading"><h2 id="addressBookTitle">📓 Adresses</h2><button class="icon-btn close-dialog" type="button" aria-label="Fermer le carnet">×</button></div>
+ <label for="addressBookSearch">Rechercher dans le carnet</label><input id="addressBookSearch" type="search" placeholder="Nom, ville, station…" autocomplete="off">
+ <div class="two-fields"><div><label for="addressBookFolder">Dossier</label><select id="addressBookFolder"></select></div><div><label for="addressBookTarget">Utiliser comme</label><select id="addressBookTarget"><option value="end">Arrivée</option><option value="start">Départ</option></select></div></div>
+ <p id="addressBookStatus" class="note" role="status"></p><div id="addressBookList"></div>
+ <button id="addressBookManage" class="ghost" type="button">＋ Gérer les adresses et dossiers</button>
+</dialog>
+<dialog id="guidanceDestinationDialog" aria-labelledby="guidanceDestinationTitle">
+ <div class="dialog-heading"><h2 id="guidanceDestinationTitle">Changer de destination ?</h2><button class="icon-btn close-dialog" type="button" aria-label="Annuler le changement de destination">×</button></div>
+ <p>Le guidage en cours sera arrêté. La nouvelle adresse sera à choisir, puis le trajet à recalculer.</p>
+ <div class="dialog-actions"><button class="ghost close-dialog" type="button">Garder ce trajet</button><button id="guidanceDestinationConfirm" class="primary" type="button">Choisir une adresse</button></div>
+</dialog>
+<dialog id="roadInfoDialog" aria-labelledby="roadInfoTitle">
+ <div class="dialog-heading"><h2 id="roadInfoTitle">⚠️ Infos route</h2><button class="icon-btn close-dialog" type="button" aria-label="Fermer les informations routières">×</button></div>
+ <p>À consulter à l’arrêt.</p>
+ <nav class="road-info-links" aria-label="Sources officielles"><a href="https://www.bison-fute.gouv.fr/maintenant.html" target="_blank" rel="noopener noreferrer">🚧 Trafic, accidents et travaux · Bison Futé ↗</a><a href="https://www.bison-fute.gouv.fr/france,10526.html" target="_blank" rel="noopener noreferrer">❄️ Routes en hiver · Bison Futé ↗</a></nav>
+ <p class="app-notice">Pas encore d’alertes automatiques dans OùQuandQui.</p>
+ <details><summary>ⓘ Couverture et signalements</summary><p>Ces liens ouvrent les informations officielles. Aucun trajet ni position GPS n’est ajouté aux liens. Les informations disponibles peuvent être partielles ou différées ; leur absence ne signifie pas que la route est sans danger.</p><p>Le flux ouvert Bison Futé couvre le réseau national non concédé. Son intégration sur le trajet reste à qualifier. Les signalements communautaires et les alertes sonores de danger ne sont pas encore disponibles.</p><a href="https://transport.data.gouv.fr/datasets/evenements-routiers-sur-le-reseau-routier-national-non-concede" target="_blank" rel="noopener noreferrer">Couverture du jeu de données</a></details>
+</dialog>
 
 <dialog id="navigationDialog" aria-labelledby="navigationTitle">
   <div class="dialog-heading"><h2 id="navigationTitle">Emporter ce trajet</h2><button class="icon-btn close-dialog" type="button" aria-label="Fermer la navigation" title="Fermer">×</button></div>
